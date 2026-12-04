@@ -72,6 +72,9 @@ from youtube import FANDANGO, YOUTUBE, LinkKind  # noqa: F401
 from fandango import FANDANGO_ID_RE, fandango_id_ok, parse_fandango_link, fandango_details_url  # noqa: F401
 from export import not_loaded_csv  # noqa: F401
 from settings import HA_PLAY_WEBHOOK_URL  # noqa: F401
+from settings import EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_SHIP_ZIP  # noqa: F401
+from prices import EBAY_TOKEN_URL, EBAY_SEARCH_URL, EBAY_TOKEN_CACHE, PriceError, ebay_configured, ebay_token  # noqa: F401
+from prices import ebay_search, listing_matches, listing_offer, best_offer  # noqa: F401
 import play  # Play on the Family Room TV: new code, not moved out of here, so the route uses play.<name>
 
 
@@ -80,7 +83,7 @@ import play  # Play on the Family Room TV: new code, not moved out of here, so t
 # so `app.X`, `from app import X` and `import app as matinee` work as before. A write to app.X (monkeypatch in the
 # tests, `matinee.TMDB_READ_TOKEN = ...` in ops/import_titles.py) also rebinds X in each split module that holds
 # it, so moved code reads the new value as it did when it lived here. Patch app.X, not the split module.
-_SPLIT_MODULES = ("settings", "common", "db", "clients", "images", "people", "browse", "export", "wishlist", "lists", "watched_days", "youtube", "fandango", "play")
+_SPLIT_MODULES = ("settings", "common", "db", "clients", "images", "people", "browse", "export", "wishlist", "lists", "watched_days", "youtube", "fandango", "play", "prices")
 
 
 class _AppModule(types.ModuleType):

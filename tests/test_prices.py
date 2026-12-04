@@ -9,7 +9,15 @@ Scenarios:
   Heat (1995) on 4K UHD: "Red Heat (1988)" and "In the Heat of the Night" are cheaper and are not Heat; the
   cheapest real one is "Heat (4K / Blu-ray + Digital) New" at $21.99 with free shipping.
 """
+import base64
+import email.message
+import io
+import json
 import sqlite3
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -99,3 +107,265 @@ def test_an_offer_needs_a_want_and_goes_with_it(tmp_path, monkeypatch):
     con.execute("DELETE FROM wants WHERE title_id = 1")
     assert con.execute("SELECT count(*) FROM want_offers").fetchone()[0] == 0
     con.close()
+
+
+# ============================================================================== prices.py against the fixtures
+FIXTURES_EBAY = Path(__file__).parent / "fixtures" / "ebay"
+CLIENT_ID = "Matinee-test-PRD-0a1b2c3d4-e5f6a7b8"
+SECRET = "PRD-0a1b2c3d4e5f-test-secret-9876"
+ZIP = "10001"
+TOKEN = "REDACTED-TOKEN"                       # what token-success.json answers
+
+
+def fixture(name):
+    return json.loads((FIXTURES_EBAY / f"{name}.json").read_text())
+
+
+def listings(name):
+    return fixture(name)["body"]["itemSummaries"]
+
+
+class FakeHttp:
+    def __init__(self, body, status=200):
+        self.body, self.status = body, status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, n=-1):
+        return self.body
+
+
+class FakeEbay:
+    """urllib.request.urlopen for eBay, answered from tests/fixtures/ebay. `token` and `search` name a fixture (an
+    exception is raised instead); `search` may also be a callable of the query. Every request is kept."""
+
+    def __init__(self, search="search-the-dark-knight-4k", token="token-success"):
+        self.search, self.token, self.requests = search, token, []
+
+    def __call__(self, req, timeout=None):
+        self.requests.append(req)
+        url = req.full_url
+        if url == matinee.EBAY_TOKEN_URL:
+            name = self.token
+        elif url.startswith(matinee.EBAY_SEARCH_URL + "?"):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["q"][0]
+            name = self.search(q) if callable(self.search) else self.search
+        else:
+            raise AssertionError(f"unexpected request to {url}")
+        if isinstance(name, BaseException):
+            raise name
+        f = fixture(name)
+        body = json.dumps(f["body"]).encode()
+        if f["status"] != 200:
+            raise urllib.error.HTTPError(url, f["status"], "eBay error", email.message.Message(), io.BytesIO(body))
+        return FakeHttp(body)
+
+    def searches(self):
+        return [r for r in self.requests if r.full_url.startswith(matinee.EBAY_SEARCH_URL)]
+
+    def tokens(self):
+        return [r for r in self.requests if r.full_url == matinee.EBAY_TOKEN_URL]
+
+
+@pytest.fixture
+def ebay(monkeypatch):
+    """eBay configured with test credentials and a ZIP, answered by a FakeEbay; the token cache starts empty."""
+    fake = FakeEbay()
+    monkeypatch.setattr("app.EBAY_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setattr("app.EBAY_CLIENT_SECRET", SECRET)
+    monkeypatch.setattr("app.EBAY_SHIP_ZIP", ZIP)
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    matinee.EBAY_TOKEN_CACHE.clear()
+    yield fake
+    matinee.EBAY_TOKEN_CACHE.clear()
+
+
+def no_secrets(text):
+    return CLIENT_ID not in text and SECRET not in text and ZIP not in text and TOKEN not in text
+
+
+# ------------------------------------------------------------------------------ pick and filter
+@pytest.mark.parametrize("name, film, year, title, cents", [
+    ("search-the-dark-knight-4k", "The Dark Knight", 2008,
+     "The Dark Knight (Ultra HD, Blu-ray, 2008) 4K UHD Art Work Got Wet", (999, 499, 1498)),
+    ("search-heat-4k", "Heat", 1995, "Heat (4K / Blu-ray + Digital) New", (2199, 0, 2199)),
+    ("search-mad-max-fury-road-4k", "Mad Max: Fury Road", 2015, "Mad Max: Fury Road (4K Ultra HD)", (1274, 0, 1274)),
+])
+def test_the_cheapest_real_copy_is_picked_from_a_recorded_search(name, film, year, title, cents):
+    best = matinee.best_offer(listings(name), film, year, "4K UHD")
+    assert best["listing_title"] == title
+    assert (best["item_cents"], best["shipping_cents"], best["total_cents"]) == cents
+    assert best["url"].startswith("https://www.ebay.com/itm/") and best["item_id"].startswith("v1|")
+
+
+def test_the_dark_knight_pick_has_every_field():
+    best = matinee.best_offer(listings("search-the-dark-knight-4k"), "The Dark Knight", 2008, "4K UHD")
+    assert best == {"item_id": "v1|287721504756|0",
+                    "listing_title": "The Dark Knight (Ultra HD, Blu-ray, 2008) 4K UHD Art Work Got Wet",
+                    "url": best["url"], "item_cents": 999, "shipping_cents": 499, "total_cents": 1498,
+                    "condition": "Good", "ships_from": "ZIP 333**"}
+    assert "seller" not in json.dumps(best).lower()
+
+
+def test_heat_is_not_red_heat_or_in_the_heat_of_the_night():
+    items = listings("search-heat-4k")
+    picked = [i["title"] for i in items if matinee.listing_matches(i, "Heat", 1995, "4K UHD")]
+    assert picked and all(t.lower().startswith("heat") for t in picked), picked
+    cheaper = [i for i in items if float(i["price"]["value"]) + float(i["shippingOptions"][0]["shippingCost"]["value"]) < 21.99]
+    assert any("Red Heat" in i["title"] for i in cheaper) and any("Heat of the Night" in i["title"] for i in cheaper)
+
+
+def test_variation_lots_are_skipped():
+    lot = next(i for i in listings("search-heat-4k") if i.get("itemGroupType"))
+    lot = dict(lot, title="Heat 4K UHD Blu-ray - You Pick")
+    assert not matinee.listing_matches(lot, "Heat", 1995, "4K UHD")
+
+
+@pytest.mark.parametrize("listing, film, year, fmt, ok", [
+    # the film's own listings, however the seller wrote them
+    ("Batman - The Dark Knight - 4K UHD + Blu-Ray w/ SLIPCOVER!!!", "The Dark Knight", 2008, "4K UHD", True),
+    ("Dark Knight (4K UHD) Brand NEW (Sealed) - Free Shipping with Tracking", "The Dark Knight", 2008, "4K UHD", True),
+    ("WARNER BROS. THE DARK KNIGHT 4K UHD + BLU-RAY #204736#", "The Dark Knight", 2008, "4K UHD", True),
+    ("Brand NEW & SEALED!!! Mad Max: Fury Road [4K Ultra HD]", "Mad Max: Fury Road", 2015, "4K UHD", True),
+    ("Mad Max [ Fury Road ] (4K Ultra HD + Blu-ray) NEW", "Mad Max: Fury Road", 2015, "4K UHD", True),
+    ("Mad Max: Fury Road (4K UltraHD/Blu-ray, 2016) Tom Hardy, Charlize Theron", "Mad Max: Fury Road", 2015, "4K UHD", True),
+    ("Heat Feature 4K UHD (4K UHD Blu-ray) Al Pacino Robert De Niro Val Kilmer", "Heat", 1995, "4K UHD", True),
+    ("RED HEAT (4K + Blu-ray-No Digital Code)-Free Shipping with Tracking", "Red Heat", 1988, "4K UHD", True),
+    ("1917 4K UHD + Blu-ray + Digital", "1917", 2019, "4K UHD", True),
+    # other films
+    ("RED HEAT (1988) 4K UHD / BLU-RAY Schwarzenegger Belushi", "Heat", 1995, "4K UHD", False),
+    ("Red Heat 4K UHD + Blu-ray 1988", "Heat", 1995, "4K UHD", False),
+    ("In the Heat of the Night 4K Blu-ray 1967 [Kino Lorber] Sidney Poitier", "Heat", 1995, "4K UHD", False),
+    ("Heat (1986) 4K UHD Burt Reynolds", "Heat", 1995, "4K UHD", False),
+    ("The Dark Knight Rises 4K UHD Blu-ray Christian Bale NEW", "The Dark Knight", 2008, "4K UHD", False),
+    ("The Dark Knight Trilogy 4K UHD Blu-ray Christian Bale NEW", "The Dark Knight", 2008, "4K UHD", False),
+    ("Transformers: The Last Knight [4K UHD Blu-ray] + Dark Of The Moon No Digital", "The Dark Knight", 2008, "4K UHD", False),
+    # not a disc
+    ("4K In The Heat Of The Night Slipcover Only (No discs)", "In the Heat of the Night", 1967, "4K UHD", False),
+    ("NO DISCS The Dark Knight Trilogy 4K SET SLIPCOVER  & PACKAGING ONLY", "The Dark Knight Trilogy", 2012, "4K UHD", False),
+    ("The Dark Knight 4K Digital Code", "The Dark Knight", 2008, "4K UHD", False),
+    ("The Dark Knight 4K UHD Poster 24x36", "The Dark Knight", 2008, "4K UHD", False),
+    # the wrong format
+    ("The Dark Knight (Blu-ray, 2008)", "The Dark Knight", 2008, "4K UHD", False),
+    ("The Dark Knight 4K UHD", "The Dark Knight", 2008, "Blu-ray", False),
+    ("The Dark Knight 4K UHD + Blu-ray", "The Dark Knight", 2008, "Blu-ray", True),
+    ("The Dark Knight (Blue-Ray)", "The Dark Knight", 2008, "Blu-ray", True),
+    ("The Dark Knight Blu-ray", "The Dark Knight", 2008, "3D Blu-ray", False),
+    ("Avatar 3D Blu-ray + Blu-ray", "Avatar", 2009, "3D Blu-ray", True),
+    ("The Dark Knight DVD Widescreen", "The Dark Knight", 2008, "DVD", True),
+    ("Heat VHS 1996 Warner Al Pacino", "Heat", 1995, "VHS", True),
+    ("Heat DVD", "Heat", 1995, "VHS", False),
+])
+def test_what_counts_as_a_match(listing, film, year, fmt, ok):
+    base = next(i for i in listings("search-the-dark-knight-4k") if not i.get("itemGroupType"))
+    assert matinee.listing_matches(dict(base, title=listing), film, year, fmt) is ok
+
+
+def test_listings_with_no_total_or_the_wrong_shape_are_left_out():
+    """search-heat-4k-edge-cases: each listing cheaper than the match is out for one reason."""
+    items = listings("search-heat-4k-edge-cases")
+    best = matinee.best_offer(items, "Heat", 1995, "4K UHD")
+    assert best["item_id"] == "v1|900000000007|0"
+    assert (best["item_cents"], best["shipping_cents"], best["total_cents"]) == (999, 349, 1348)
+    assert best["ships_from"] is None and best["condition"] == "Brand New"
+    no_cost, no_options, cad, parts, not_ebay = items[1:6]
+    assert matinee.listing_offer(no_cost) is None and matinee.listing_offer(no_options) is None
+    assert matinee.listing_offer(cad) is None and matinee.listing_offer(not_ebay) is None
+    assert not matinee.listing_matches(parts, "Heat", 1995, "4K UHD")
+    assert not matinee.listing_matches(items[0], "Heat", 1995, "4K UHD")          # slipcover only
+
+
+def test_free_shipping_is_zero_and_the_cheaper_total_wins_over_the_cheaper_price():
+    items = [i for i in listings("search-mad-max-fury-road-4k")][:2]
+    assert [(i["price"]["value"], i["shippingOptions"][0]["shippingCost"]["value"]) for i in items] == [
+        ("12.74", "0.00"), ("9.99", "4.39")]
+    best = matinee.best_offer(items, "Mad Max: Fury Road", 2015, "4K UHD")
+    assert (best["item_cents"], best["shipping_cents"], best["total_cents"]) == (1274, 0, 1274)
+
+
+def test_nothing_matches_in_an_empty_search():
+    assert matinee.best_offer([], "The Dark Knight", 2008, "4K UHD") is None
+
+
+# ------------------------------------------------------------------------------ token and search requests
+def test_the_token_request_is_client_credentials_and_is_reused(ebay):
+    assert matinee.ebay_token() == TOKEN
+    assert matinee.ebay_token() == TOKEN                     # cached: one request for both
+    (req,) = ebay.tokens()
+    assert req.get_method() == "POST"
+    assert req.get_header("Authorization") == "Basic " + base64.b64encode(f"{CLIENT_ID}:{SECRET}".encode()).decode()
+    assert urllib.parse.parse_qs(req.data.decode()) == {"grant_type": ["client_credentials"],
+                                                        "scope": ["https://api.ebay.com/oauth/api_scope"]}
+
+
+def test_a_refused_key_is_an_auth_error_that_names_no_secret(ebay):
+    ebay.token = "token-failure"
+    with pytest.raises(matinee.PriceError) as e:
+        matinee.ebay_token()
+    assert e.value.reason == "auth" and "401" in e.value.message and no_secrets(e.value.message)
+    assert matinee.EBAY_TOKEN_CACHE == {}
+
+
+def test_not_configured_is_its_own_error_and_asks_nothing(ebay, monkeypatch):
+    monkeypatch.setattr("app.EBAY_CLIENT_SECRET", "")
+    assert not matinee.ebay_configured()
+    with pytest.raises(matinee.PriceError) as e:
+        matinee.ebay_token()
+    assert e.value.reason == "not_configured" and ebay.requests == []
+
+
+def test_the_search_request(ebay):
+    items = matinee.ebay_search(TOKEN, "The Dark Knight", "4K UHD")
+    assert len(items) == 100
+    (req,) = ebay.searches()
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)
+    assert q == {"q": ["The Dark Knight 4K"], "category_ids": ["617"], "sort": ["price"], "limit": ["100"],
+                 "filter": ["buyingOptions:{FIXED_PRICE},itemLocationCountry:US"]}
+    assert req.get_header("Authorization") == f"Bearer {TOKEN}"
+    assert req.get_header("X-ebay-c-marketplace-id") == "EBAY_US"
+    assert req.get_header("X-ebay-c-enduserctx") == "contextualLocation=country%3DUS%2Czip%3D10001"
+
+
+@pytest.mark.parametrize("fmt, words, category", [("Blu-ray", "Blu-ray", "617"), ("3D Blu-ray", "3D Blu-ray", "617"),
+                                                  ("DVD", "DVD", "617"), ("VHS", "VHS", "11232")])
+def test_each_format_searches_its_word_and_category(ebay, fmt, words, category):
+    ebay.search = "search-no-results"
+    assert matinee.ebay_search(TOKEN, "Heat", fmt) == []
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(ebay.searches()[0].full_url).query)
+    assert q["q"] == [f"Heat {words}"] and q["category_ids"] == [category]
+
+
+@pytest.mark.parametrize("zip_code", ["", "1000", "10001; rm", "ABCDE"])
+def test_no_zip_header_without_a_zip_that_looks_like_one(ebay, monkeypatch, zip_code):
+    monkeypatch.setattr("app.EBAY_SHIP_ZIP", zip_code)
+    matinee.ebay_search(TOKEN, "The Dark Knight", "4K UHD")
+    assert ebay.searches()[0].get_header("X-ebay-c-enduserctx") is None
+
+
+@pytest.mark.parametrize("answer, reason, words", [
+    ("error-429", "rate_limited", ["429", "2001"]),
+    ("error-500", "unavailable", ["500", "12000"]),
+    ("search-bad-token", "auth", ["401", "1001"]),
+    (urllib.error.URLError("timed out"), "unavailable", ["URLError"]),
+    (TimeoutError(), "unavailable", ["TimeoutError"]),
+])
+def test_search_errors_say_the_status_and_error_id_only(ebay, answer, reason, words):
+    matinee.EBAY_TOKEN_CACHE.update(value=TOKEN, expires=9e18)
+    ebay.search = answer
+    with pytest.raises(matinee.PriceError) as e:
+        matinee.ebay_search(TOKEN, "The Dark Knight", "4K UHD")
+    assert e.value.reason == reason and all(w in e.value.message for w in words), e.value.message
+    assert "Invalid access token" not in e.value.message and "too many requests" not in e.value.message.lower()
+    assert no_secrets(e.value.message)
+    assert (matinee.EBAY_TOKEN_CACHE == {}) is (reason == "auth")        # a refused token is not used again
+
+
+def test_an_unreadable_answer_is_unavailable(ebay, monkeypatch):
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: FakeHttp(b"<html>maintenance</html>"))
+    with pytest.raises(matinee.PriceError) as e:
+        matinee.ebay_search(TOKEN, "The Dark Knight", "4K UHD")
+    assert e.value.reason == "unavailable"

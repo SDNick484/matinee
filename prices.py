@@ -1,0 +1,263 @@
+"""The eBay price check for the wish list (spec 2026-11-27-wishlist-price-watch-design §4, §6): an application token,
+one Browse search per watched want, the filter that keeps real copies of the film, and the cheapest total with
+shipping. Route-free like the other split modules; app.py's save path and ops/check_prices.py both call check_want().
+
+Only public listing details are read and stored (item id, title, link, price, shipping, condition, where it ships
+from). The seller is never read, stored, logged or returned. Errors carry the HTTP status and eBay's errorId, never
+eBay's own text (it can echo a request header), the ZIP, the secret or the token.
+"""
+import base64, json, re, time, urllib.error, urllib.parse, urllib.request
+from decimal import Decimal, InvalidOperation
+
+from settings import EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_SHIP_ZIP, UA
+from common import fold
+
+
+EBAY_TOKEN_URL = "https://api.ebay.com/identity/v1/oauth2/token"
+EBAY_SEARCH_URL = "https://api.ebay.com/buy/browse/v1/item_summary/search"
+EBAY_SCOPE = "https://api.ebay.com/oauth/api_scope"
+EBAY_TIMEOUT = 10                     # seconds per request
+EBAY_TOKEN_CACHE = {}                 # {"value", "expires"}: one application token, reused until a minute before it ends
+EBAY_LISTING_URL = "https://www.ebay.com/itm/"
+# Format keyword in the query, and the category searched: 617 is DVDs & Blu-ray Discs; VHS tapes sit beside it under
+# 11232, Movies & TV (recorded 2026-12-03, VHS not recorded).
+EBAY_QUERY_WORD = {"4K UHD": "4K", "Blu-ray": "Blu-ray", "3D Blu-ray": "3D Blu-ray", "DVD": "DVD", "VHS": "VHS"}
+EBAY_CATEGORY = {"VHS": "11232"}
+EBAY_DEFAULT_CATEGORY = "617"
+EBAY_PARTS_CONDITION = "7000"         # For parts or not working
+
+# The listing title must name the wanted format: single words, or word pairs ("ultra hd", "blu ray").
+FORMAT_WORDS = {
+    "4K UHD": ({"4k", "uhd", "ultrahd"}, [("ultra", "hd")]),
+    "Blu-ray": ({"bluray"}, [("blu", "ray"), ("blue", "ray")]),
+    "DVD": ({"dvd"}, []),
+    "VHS": ({"vhs"}, []),
+}
+ARTICLES = {"the", "a", "an"}
+# A word that may stand right before the film's title without punctuation between ("NEW Mad Max: Fury Road").
+LEAD_WORDS = {"new", "sealed", "brand", "used", "rare", "oop", "4k", "uhd", "bluray", "dvd", "vhs", "3d"}
+# A word that may follow it ("Heat Feature 4K UHD", "The Dark Knight Blu-ray"); anything else ("Rises", "Trilogy")
+# means the title is part of another one. A number or punctuation after it is always fine.
+TRAIL_WORDS = {"uhd", "ultra", "ultrahd", "hd", "blu", "bluray", "blue", "dvd", "vhs", "bd", "new", "sealed", "used",
+               "brand", "steelbook", "steel", "criterion", "collector", "collectors", "limited", "special", "edition",
+               "directors", "director", "definitive", "feature", "digital", "disc", "discs", "w", "with", "slipcover",
+               "region", "like", "mint", "oop", "rare", "factory", "complete", "widescreen", "theatrical", "extended",
+               "unrated", "remastered", "anniversary", "hdr", "dolby", "imax", "kino", "arrow"}
+# Non-disc listings (spec §4; extended from the recorded searches). Matched on whole folded words.
+BLOCKLIST = ("digital code", "code only", "slipcover only", "slip cover only", "sleeve only", "case only",
+             "packaging only", "artwork only", "empty case", "no disc", "no discs", "no movie", "no 4k", "poster")
+NOT_JUNK = ("no digital code",)       # "4K + Blu-ray, no digital code" is a disc
+ZIP_RE = re.compile(r"\d{5}")
+
+
+class PriceError(Exception):
+    """A check that could not be made. `reason`: not_configured, auth, rate_limited or unavailable. `message` is safe
+    to log: a status and an eBay errorId at most."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason, self.message = reason, message
+
+
+def ebay_configured():
+    return bool(EBAY_CLIENT_ID and EBAY_CLIENT_SECRET)
+
+
+# ----------------------------------------------------------------------------- talking to eBay
+def _error_id(body):
+    try:
+        errors = json.loads(body).get("errors") or []
+        return int(errors[0]["errorId"])
+    except Exception:  # noqa: BLE001 — no readable errorId is fine
+        return None
+
+
+def _ebay_json(req, what):
+    """Send `req` and return its JSON body; any failure is a PriceError that names `what`, the status and the
+    errorId only."""
+    try:
+        with urllib.request.urlopen(req, timeout=EBAY_TIMEOUT) as r:
+            body = r.read(4 * 1024 * 1024)
+    except urllib.error.HTTPError as e:
+        try:
+            eid = _error_id(e.read(64 * 1024))
+        except Exception:  # noqa: BLE001
+            eid = None
+        finally:
+            e.close()
+        detail = f"HTTP {e.code}" + (f", errorId {eid}" if eid is not None else "")
+        if e.code == 401 or (what == "token" and e.code in (400, 403)):
+            raise PriceError("auth", f"eBay refused the {what} request ({detail})") from None
+        if e.code == 429:
+            raise PriceError("rate_limited", f"eBay's {what} quota is used up for now ({detail})") from None
+        raise PriceError("unavailable", f"eBay had a problem with the {what} request ({detail})") from None
+    except Exception as e:  # noqa: BLE001 — URLError, timeouts, resets: the class name only
+        raise PriceError("unavailable", f"eBay didn't answer the {what} request ({type(e).__name__})") from None
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise PriceError("unavailable", f"eBay's {what} answer was not JSON") from None
+    if not isinstance(data, dict):
+        raise PriceError("unavailable", f"eBay's {what} answer was not a JSON object")
+    return data
+
+
+def ebay_token():
+    """An application access token (client credentials), cached until a minute before it expires."""
+    if not ebay_configured():
+        raise PriceError("not_configured", "eBay is not set up: add EBAY_CLIENT_ID and EBAY_CLIENT_SECRET.")
+    now = time.time()
+    if EBAY_TOKEN_CACHE.get("value") and EBAY_TOKEN_CACHE.get("expires", 0) > now:
+        return EBAY_TOKEN_CACHE["value"]
+    EBAY_TOKEN_CACHE.clear()
+    basic = base64.b64encode(f"{EBAY_CLIENT_ID}:{EBAY_CLIENT_SECRET}".encode()).decode()
+    body = urllib.parse.urlencode({"grant_type": "client_credentials", "scope": EBAY_SCOPE}).encode()
+    req = urllib.request.Request(EBAY_TOKEN_URL, data=body, method="POST", headers={
+        "Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json", "User-Agent": UA})
+    data = _ebay_json(req, "token")
+    token = data.get("access_token")
+    if not isinstance(token, str) or not token:
+        raise PriceError("unavailable", "eBay's token answer had no access token")
+    try:
+        lifetime = max(int(data.get("expires_in") or 0) - 60, 0)
+    except (TypeError, ValueError):
+        lifetime = 0
+    EBAY_TOKEN_CACHE.update(value=token, expires=now + lifetime)
+    return token
+
+
+def ebay_search(token, title, wanted_format):
+    """The first 100 fixed-price US listings for "<title> <format word>", cheapest total first (with the ZIP, eBay's
+    sort=price includes shipping). A 401 drops the cached token so the next check asks for a new one."""
+    params = {"q": f"{title} {EBAY_QUERY_WORD[wanted_format]}",
+              "category_ids": EBAY_CATEGORY.get(wanted_format, EBAY_DEFAULT_CATEGORY),
+              "filter": "buyingOptions:{FIXED_PRICE},itemLocationCountry:US", "sort": "price", "limit": "100"}
+    headers = {"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
+               "Accept": "application/json", "User-Agent": UA}
+    if ZIP_RE.fullmatch(EBAY_SHIP_ZIP or ""):
+        headers["X-EBAY-C-ENDUSERCTX"] = "contextualLocation=" + urllib.parse.quote(
+            f"country=US,zip={EBAY_SHIP_ZIP}", safe="")
+    req = urllib.request.Request(EBAY_SEARCH_URL + "?" + urllib.parse.urlencode(params), headers=headers)
+    try:
+        data = _ebay_json(req, "search")
+    except PriceError as e:
+        if e.reason == "auth":
+            EBAY_TOKEN_CACHE.clear()
+        raise
+    items = data.get("itemSummaries") or []
+    return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+# ----------------------------------------------------------------------------- the filter and the pick
+def _tokens(text):
+    """[(word, raw text before it)] of the folded text, and whatever trails the last word."""
+    s = fold(text)
+    out, last = [], 0
+    for m in re.finditer(r"\w+", s):
+        out.append((m.group(0), s[last:m.start()]))
+        last = m.end()
+    return out
+
+
+def _punct(gap):
+    return bool(re.search(r"[^\w\s]", gap))
+
+
+def _names_film(toks, title, year):
+    """True when `title` stands alone in the listing (see LEAD_WORDS, TRAIL_WORDS) and the listing names no year
+    before the film's."""
+    words = [w for w, _ in toks]
+    film = [w for w, _ in _tokens(title)]
+    core = film[1:] if len(film) > 1 and film[0] in ARTICLES else film
+    n = len(core)
+    if not n:
+        return False
+    hit = None
+    for i in range(len(words) - n + 1):
+        if words[i:i + n] != core:
+            continue
+        start = i - 1 if i > 0 and words[i - 1] in ARTICLES else i
+        end = i + n
+        before = start == 0 or _punct(toks[start][1]) or words[start - 1] in LEAD_WORDS
+        after = end == len(words) or _punct(toks[end][1]) or words[end][0].isdigit() or words[end] in TRAIL_WORDS
+        if before and after:
+            hit = (start, end)
+            break
+    if hit is None:
+        return False
+    if year:
+        for k, w in enumerate(words):
+            if not hit[0] <= k < hit[1] and re.fullmatch(r"(19|20)\d\d", w) and int(w) < year - 1:
+                return False
+    return True
+
+
+def _names_format(words, wanted_format):
+    if wanted_format == "3D Blu-ray":
+        return "3d" in words and _names_format(words, "Blu-ray")
+    singles, pairs = FORMAT_WORDS[wanted_format]
+    return bool(singles & set(words)) or any(words[k:k + len(p)] == list(p) for p in pairs for k in range(len(words)))
+
+
+def _is_junk(words):
+    text = " " + " ".join(words) + " "
+    for ok in NOT_JUNK:
+        text = text.replace(f" {ok} ", " ")
+    return any(f" {b} " in text for b in BLOCKLIST)
+
+
+def listing_matches(item, title, year, wanted_format):
+    """Whether an eBay result is a copy of the film in the wanted format (spec §4 Filter). Price and shipping are
+    listing_offer()'s part."""
+    if item.get("itemGroupType") or not isinstance(item.get("title"), str):
+        return False                  # a "you pick" lot: its price is some other variant's
+    if str(item.get("conditionId")) == EBAY_PARTS_CONDITION or fold(item.get("condition")) == "for parts or not working":
+        return False
+    toks = _tokens(item["title"])
+    words = [w for w, _ in toks]
+    return _names_format(words, wanted_format) and not _is_junk(words) and _names_film(toks, title, year)
+
+
+def _cents(money):
+    """USD cents from {"value": "9.99", "currency": "USD"}; None for anything else."""
+    if not isinstance(money, dict) or money.get("currency") != "USD":
+        return None
+    try:
+        d = Decimal(str(money.get("value")))
+    except (InvalidOperation, ValueError):
+        return None
+    if not d.is_finite() or d < 0 or d != d.quantize(Decimal("0.01")) or d > 1_000_000:
+        return None
+    return int(d * 100)
+
+
+def listing_offer(item):
+    """The fields stored for a listing, or None when its total cannot be worked out (no USD price, no known USD
+    shipping cost: decision 18) or its link is not an eBay listing page."""
+    price = _cents(item.get("price"))
+    shipping = [_cents(o.get("shippingCost")) for o in item.get("shippingOptions") or [] if isinstance(o, dict)]
+    shipping = [c for c in shipping if c is not None]
+    url, item_id = item.get("itemWebUrl"), item.get("itemId")
+    if price is None or not shipping or not isinstance(url, str) or not url.startswith(EBAY_LISTING_URL) \
+            or not isinstance(item_id, str) or not item_id:
+        return None
+    postal = (item.get("itemLocation") or {}).get("postalCode")
+    m = re.match(r"\d{3}", postal) if isinstance(postal, str) else None
+    condition = item.get("condition")
+    return {"item_id": item_id[:100], "listing_title": str(item.get("title"))[:200], "url": url[:500],
+            "item_cents": price, "shipping_cents": min(shipping), "total_cents": price + min(shipping),
+            "condition": condition[:60] if isinstance(condition, str) and condition else None,
+            "ships_from": f"ZIP {m.group(0)}**" if m else None}
+
+
+def best_offer(items, title, year, wanted_format):
+    """The matching listing with the lowest total; ties go to the first returned. None when nothing matches."""
+    best = None
+    for item in items:
+        if not listing_matches(item, title, year, wanted_format):
+            continue
+        offer = listing_offer(item)
+        if offer and (best is None or offer["total_cents"] < best["total_cents"]):
+            best = offer
+    return best
