@@ -281,6 +281,21 @@ def test_ebay_settings_are_written_exported_and_documented():
     assert 'if [ -n "${EBAY_CLIENT_ID:-}" ]' in refresh and "ops/check_prices.py" in refresh
 
 
+def test_ha_price_webhook_url_is_written_exported_and_documented():
+    # The price drop webhook (prices.py): its URL is a secret like HA_WEBHOOK_URL and a setting of its own, so an
+    # automation that logs watches never fires on a price. Empty by default, added when missing and never overwritten,
+    # exported to the Flask service (the check on save) and read by ops/matinee-refresh from the conf file itself.
+    # matinee-mcp never posts to Home Assistant.
+    assert re.search(r'^add_setting "\$CONF" HA_PRICE_WEBHOOK_URL "" ".+"$', HEAD, re.M)
+    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    assert " HA_PRICE_WEBHOOK_URL " in f" {export} "
+    mcp_export = next(l for l in _init_script().splitlines() if l.startswith("export "))
+    assert "HA_PRICE_WEBHOOK_URL" not in mcp_export
+    env = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert re.search(r"^# .+\nHA_PRICE_WEBHOOK_URL=$", env, re.M)
+    assert "HA_PRICE_WEBHOOK_URL=http" not in env, "no example webhook id in the committed example"
+
+
 def test_prices_module_is_shipped():
     cp = next(line for line in BUILD.splitlines() if line.startswith("cp -r ")).split()
     assert "prices.py" in cp

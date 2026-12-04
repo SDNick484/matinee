@@ -14,8 +14,8 @@ if "DATA_DIR" not in os.environ or not os.environ["DATA_DIR"]:
 # so neither the developer's environment nor /etc/conf.d/matinee or .env (which fill only unset keys) can turn it on.
 os.environ["HA_PLAY_WEBHOOK_URL"] = ""
 # The eBay price check stays off the same way (monkeypatch app.EBAY_CLIENT_ID and friends): a developer's real key in
-# the environment must never reach a test, and no test may call eBay.
-for _key in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_SHIP_ZIP"):
+# the environment must never reach a test, and no test may call eBay or post a price drop to a real webhook.
+for _key in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_SHIP_ZIP", "HA_PRICE_WEBHOOK_URL"):
     os.environ[_key] = ""
 
 

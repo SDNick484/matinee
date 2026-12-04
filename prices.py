@@ -2,14 +2,17 @@
 one Browse search per watched want, the filter that keeps real copies of the film, and the cheapest total with
 shipping. Route-free like the other split modules; app.py's save path and ops/check_prices.py both call check_want().
 
+check_want() also tells Home Assistant, once per deal (spec §5), through HA_PRICE_WEBHOOK_URL: a secret, so it is never
+logged (a failure names the host and the kind of failure), never returned and never put in a payload.
+
 Only public listing details are read and stored (item id, title, link, price, shipping, condition, where it ships
 from). The seller is never read, stored, logged or returned. Errors carry the HTTP status and eBay's errorId, never
 eBay's own text (it can echo a request header), the ZIP, the secret or the token.
 """
-import base64, json, re, time, urllib.error, urllib.parse, urllib.request
+import base64, json, logging, re, time, urllib.error, urllib.parse, urllib.request
 from decimal import Decimal, InvalidOperation
 
-from settings import EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_SHIP_ZIP, UA
+from settings import EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_SHIP_ZIP, HA_PRICE_WEBHOOK_URL, UA
 from common import fold, now_iso
 
 
@@ -25,6 +28,8 @@ EBAY_QUERY_WORD = {"4K UHD": "4K", "Blu-ray": "Blu-ray", "3D Blu-ray": "3D Blu-r
 EBAY_CATEGORY = {"VHS": "11232"}
 EBAY_DEFAULT_CATEGORY = "617"
 EBAY_PARTS_CONDITION = "7000"         # For parts or not working
+HA_PRICE_TIMEOUT = 5                  # seconds to wait for Home Assistant's answer to a price drop
+log = logging.getLogger("matinee.prices")
 
 # The listing title must name the wanted format: single words, or word pairs ("ultra hd", "blu ray").
 FORMAT_WORDS = {
@@ -311,10 +316,79 @@ def watched_title_ids(con):
         f"ORDER BY COALESCE(o.checked_at, '') ASC, w.title_id ASC", PHYSICAL_FORMATS)]
 
 
+# ----------------------------------------------------------------------------- the notification
+def _host(url):
+    try:
+        return urllib.parse.urlsplit(url).hostname or "?"
+    except ValueError:
+        return "?"
+
+
+def post_price_drop(payload, log):
+    """POST `payload` as JSON to HA_PRICE_WEBHOOK_URL and wait up to HA_PRICE_TIMEOUT seconds. True on a 2xx answer;
+    False, after exactly one `log.warning` that names the host and the kind of failure (a status or an exception
+    class, never the URL or str(exc), both of which can echo the webhook id), on any other outcome. False and silent
+    when the setting is empty. Never raises."""
+    url = HA_PRICE_WEBHOOK_URL
+    if not url:
+        return False
+    host = _host(url)
+    try:
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", "User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=HA_PRICE_TIMEOUT) as resp:
+            status = getattr(resp, "status", 200)
+    except urllib.error.HTTPError as e:
+        status = e.code
+        try:
+            e.close()
+        except Exception:  # noqa: BLE001 - closing is best effort
+            pass
+    except Exception as e:  # noqa: BLE001 - unreachable, timeout, a bad URL: all one answer
+        log.warning("Price watch: Home Assistant (host %s) failed: %s", host, type(e).__name__)
+        return False
+    if not 200 <= status < 300:
+        log.warning("Price watch: Home Assistant (host %s) answered HTTP %s", host, status)
+        return False
+    return True
+
+
+def _notify_price_drop(con, title_id, want, best, log):
+    """Tell Home Assistant about `best` (the stored listing) once per deal (spec §5): when its total is at or under
+    the target and this listing has not been sent at this total or lower. Recorded in want_notified only after a 2xx
+    answer, so a failed POST is tried again by the next check (decision 21). Empty webhook: nothing sent, nothing
+    recorded. Never raises: whatever goes wrong is one warning with a status or an exception class. Commits."""
+    if not HA_PRICE_WEBHOOK_URL or best["item_id"] is None or best["total_cents"] > want["target_cents"]:
+        return
+    try:
+        sent = con.execute("SELECT total_cents FROM want_notified WHERE title_id=? AND item_id=?",
+                           (title_id, best["item_id"])).fetchone()
+        if sent is not None and sent[0] <= best["total_cents"]:
+            return
+        payload = {"event": "matinee_price_drop", "title": want["title"], "year": want["year"], "title_id": title_id,
+                   "wanted_format": want["wanted_format"], "target_price": _dollars(want["target_cents"]),
+                   "total_price": _dollars(best["total_cents"]), "item_price": _dollars(best["item_cents"]),
+                   "shipping_price": _dollars(best["shipping_cents"]), "condition": best["condition"],
+                   "ships_from": best["ships_from"], "listing_title": best["listing_title"], "url": best["url"]}
+        if not post_price_drop(payload, log):
+            return
+        # INSERT ... SELECT ... WHERE EXISTS: a want removed while Home Assistant was asked leaves nothing behind
+        con.execute("INSERT INTO want_notified (title_id, item_id, total_cents, notified_at) "
+                    "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM wants WHERE title_id=?) "
+                    "ON CONFLICT(title_id, item_id) DO UPDATE SET "
+                    "total_cents=min(want_notified.total_cents, excluded.total_cents), notified_at=excluded.notified_at",
+                    (title_id, best["item_id"], best["total_cents"], now_iso(), title_id))
+        con.commit()
+    except Exception as e:  # noqa: BLE001 - the listing is stored; a notification problem must not undo or fail the check
+        con.rollback()
+        log.warning("Price watch: the notification for title %s was not sent: %s", title_id, type(e).__name__)
+
+
 def check_want(con, title_id, token=None):
     """Check one watched want on eBay and store the cheapest match (or that there was none). The single entry point
     for the check on save and the nightly run. Returns the API `offer`, or None when the want is not watched (any
-    stored listing is then dropped). A PriceError leaves the stored row as it was. Commits."""
+    stored listing is then dropped). A PriceError leaves the stored row as it was. A listing at or under the target
+    is announced to Home Assistant once per deal, waiting for the answer (_notify_price_drop). Commits."""
     w = con.execute("SELECT w.wanted_format, w.target_cents, t.title, t.year FROM wants w "
                     "JOIN titles t ON t.id = w.title_id WHERE w.title_id=?", (title_id,)).fetchone()
     if w is None or w["target_cents"] is None or w["wanted_format"] not in PHYSICAL_FORMATS:
@@ -331,4 +405,5 @@ def check_want(con, title_id, token=None):
                 f"checked_at=excluded.checked_at",
                 (title_id, *(best[c] for c in OFFER_FIELDS), now_iso(), title_id))
     con.commit()
+    _notify_price_drop(con, title_id, w, best, log)
     return get_offer(con, title_id, w["target_cents"])

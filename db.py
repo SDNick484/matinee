@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS omdb_ratings (
 );
 CREATE INDEX IF NOT EXISTS omdb_ratings_fetched ON omdb_ratings(fetched_at);
 """
-SCHEMA_VERSION = "16"
+SCHEMA_VERSION = "17"
 
 # v10 copy details. The limits mirror the CHECKs on `copies`; the app validates first and answers 400 with a sentence.
 CODE_STATUSES = ("none", "unredeemed", "redeemed", "expired")   # a physical copy's digital code; digital copies stay "none"
@@ -402,6 +402,20 @@ def migrate(con):
       ships_from     TEXT,
       checked_at     TEXT NOT NULL,
       CHECK ((item_id IS NULL) = (total_cents IS NULL))
+    );
+    """)
+
+    # v17: every eBay listing a want's price drop was sent to Home Assistant for, with the lowest total sent (spec
+    # 2026-11-27-wishlist-price-watch-design §5, §6), so a listing is announced once per deal, and not again when it
+    # returns to the cheapest spot. One row per want and listing, gone with the want; a changed target or format
+    # keeps it. Listing details only: no seller, no title, no link. Editor-only like the want.
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS want_notified (
+      title_id     INTEGER NOT NULL REFERENCES wants(title_id) ON DELETE CASCADE,
+      item_id      TEXT NOT NULL,
+      total_cents  INTEGER NOT NULL CHECK (total_cents >= 0),
+      notified_at  TEXT NOT NULL,
+      PRIMARY KEY (title_id, item_id)
     );
     """)
 

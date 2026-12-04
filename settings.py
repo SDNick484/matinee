@@ -88,6 +88,11 @@ HA_PLAY_WEBHOOK_URL = os.environ.get("HA_PLAY_WEBHOOK_URL", "").strip()
 EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "").strip()
 EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "").strip()
 EBAY_SHIP_ZIP = os.environ.get("EBAY_SHIP_ZIP", "").strip()
+# Home Assistant webhook for the price watch (prices.py): POSTed once per deal when the cheapest eBay listing is at or
+# under a want's target price; empty = no notifications. Separate from HA_WEBHOOK_URL, so an automation that logs
+# watches never fires on a price. A SECRET like it: never logged (the host only), never returned by a route, never
+# put in a payload, never exported to matinee-mcp.
+HA_PRICE_WEBHOOK_URL = os.environ.get("HA_PRICE_WEBHOOK_URL", "").strip()
 TMDB_READ_TOKEN = os.environ.get("TMDB_READ_TOKEN", "").strip()
 TMDB_API = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p"

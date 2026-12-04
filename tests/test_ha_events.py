@@ -353,3 +353,37 @@ def test_only_the_watched_today_button_sends_the_live_flag():
     assert src.count("live: true") == 1
     today = src.index('getElementById("btn-watched-today")?.addEventListener')
     assert today < src.index("live: true") < today + 900, "the flag belongs to the + Watched Today handler"
+
+
+# --------------------------------------------------------------------------- the price webhook is a separate setting
+
+PRICE_URL = "http://homeassistant.local:8123/api/webhook/Pq7-price-drop-id"
+
+
+def test_a_watch_never_goes_to_the_price_webhook(client, posts, monkeypatch):
+    # HA_PRICE_WEBHOOK_URL is its own secret (decision 16): an automation that logs watches must not fire on a
+    # price, and a watch logged for today must not reach the price automation.
+    seed_paddington()
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", PRICE_URL)
+    assert log(client, watched_date=TODAY).status_code == 200
+    assert [c["url"] for c in posts] == [URL]
+    monkeypatch.setattr("app.HA_WEBHOOK_URL", "")
+    assert log(client, watched_date=TODAY).status_code == 200      # a second watch the same day: no watch webhook, no price one
+    assert [c["url"] for c in posts] == [URL]
+
+
+def test_a_price_drop_is_posted_directly_to_the_price_webhook_only(client, posts, monkeypatch):
+    import prices
+    log_lines = []
+    fake_log = types.SimpleNamespace(warning=lambda msg, *a: log_lines.append(msg % a))
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", PRICE_URL)
+    payload = {"event": "matinee_price_drop", "title": "Heat", "year": 1995, "title_id": 412, "total_price": 13.48}
+    assert prices.post_price_drop(payload, fake_log) is True
+    assert [(c["url"], c["body"]) for c in posts] == [(PRICE_URL, payload)]    # not HA_WEBHOOK_URL's URL
+    assert posts[0]["method"] == "POST" and posts[0]["headers"]["content-type"] == "application/json"
+    posts.status = 500
+    posts.exc = urllib.error.HTTPError(PRICE_URL, 500, "Internal Server Error", {}, None)
+    assert prices.post_price_drop(payload, fake_log) is False
+    assert log_lines == ["Price watch: Home Assistant (host homeassistant.local) answered HTTP 500"]
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", "")
+    assert prices.post_price_drop(payload, fake_log) is False and len(posts) == 2     # no URL, no request
