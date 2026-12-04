@@ -106,12 +106,12 @@ price box:
 
 - **At or under target** (highlighted):
   `$13.48 with shipping · at or under your $15`
-  `"Heat 4K Ultra HD + Blu-ray Directors Definitive Edition" · Used, very good`
-  `$9.99 + $3.49 shipping · ships from Fresno, CA · View on eBay ›`
+  `"Heat 4K Ultra HD + Blu-ray Directors Definitive Edition" · Very Good`
+  `$9.99 + $3.49 shipping · ships from ZIP 937** · View on eBay ›`
 - **Above target:**
   `$17.20 with shipping · target $12`
   `"Mad Max Fury Road (4K UHD + Blu-ray, 2015) NEW Sealed" · New`
-  `$17.20, free shipping · ships from Edison, NJ · View on eBay ›`
+  `$17.20, free shipping · ships from ZIP 088** · View on eBay ›`
 - **Target set, nothing found:** `No listings found · target $12`
 - **Target set, not checked yet:** `Target $12 · not checked yet`
 - **No target (physical format):** `No target price set · Set one ›` (opens the want form)
@@ -130,7 +130,7 @@ Home Assistant receives an event (§6) and its automation builds the phone notif
 `docs/home-assistant.md` produces:
 
 > **Matinee · Heat (1995) 4K UHD is $13.48**
-> Your target is $15. Used, very good. $9.99 + $3.49 shipping, ships from Fresno, CA.
+> Your target is $15. Very Good. $9.99 + $3.49 shipping, ships from ZIP 937**.
 > "Heat 4K Ultra HD + Blu-ray Directors Definitive Edition" (tap opens the listing)
 
 ## 4. Finding the listing
@@ -236,7 +236,9 @@ notified. A POST that fails is not recorded either, so the next check tries agai
 - **v16 (PR 2):** table `want_offers`, one row per watched want, keyed by `title_id` and deleted with the want:
   the listing's eBay item id, listing title, URL, item cents, shipping cents, total cents, condition text,
   ships-from text and `checked_at`. A check that finds nothing keeps the row with empty listing fields, so
-  `checked_at` survives. Its columns are settled from the recorded response (§4).
+  `checked_at` survives. Columns, settled from the recorded response (§4): `item_id`, `listing_title`, `url`,
+  `item_cents`, `shipping_cents`, `total_cents`, `condition`, `ships_from` ("ZIP 937**"), `checked_at`. No seller
+  column: nothing about the seller is stored.
 - **v17 (PR 3):** table `want_notified`, one row per want and eBay item id with the lowest total notified,
   deleted with the want.
 
@@ -269,7 +271,7 @@ POSTed to `HA_PRICE_WEBHOOK_URL` with the same care as `post_ha_event` (host onl
 ```json
 {"event": "matinee_price_drop", "title": "Heat", "year": 1995, "title_id": 412, "wanted_format": "4K UHD",
  "target_price": 15.00, "total_price": 13.48, "item_price": 9.99, "shipping_price": 3.49,
- "condition": "Used, very good", "ships_from": "Fresno, CA",
+ "condition": "Very Good", "ships_from": "ZIP 937**",
  "listing_title": "Heat 4K Ultra HD + Blu-ray Directors Definitive Edition",
  "url": "https://www.ebay.com/itm/…"}
 ```
