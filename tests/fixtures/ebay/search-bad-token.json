@@ -1,0 +1,27 @@
+{
+ "status": 401,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "request": {
+  "params": {
+   "q": "Heat 4K",
+   "category_ids": "617",
+   "limit": "100",
+   "sort": "price",
+   "filter": "buyingOptions:{FIXED_PRICE},itemLocationCountry:US,priceCurrency:USD"
+  },
+  "X-EBAY-C-ENDUSERCTX": "contextualLocation=country%3DUS%2Czip%3D10001"
+ },
+ "body": {
+  "errors": [
+   {
+    "errorId": 1001,
+    "domain": "OAuth",
+    "category": "REQUEST",
+    "message": "Invalid access token",
+    "longMessage": "Invalid access token. Check the value of the Authorization HTTP request header."
+   }
+  ]
+ }
+}

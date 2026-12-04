@@ -1,0 +1,22 @@
+{
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "request": {
+  "params": {
+   "q": "Zxqvbnm Kjhgfdsa 4K",
+   "category_ids": "617",
+   "limit": "100",
+   "sort": "price",
+   "filter": "buyingOptions:{FIXED_PRICE},itemLocationCountry:US"
+  },
+  "X-EBAY-C-ENDUSERCTX": "contextualLocation=country%3DUS%2Czip%3D10001"
+ },
+ "body": {
+  "href": "https://api.ebay.com/buy/browse/v1/item_summary/search?q=Zxqvbnm+Kjhgfdsa+4K&limit=100&category_ids=617&filter=buyingOptions%3A%7BFIXED_PRICE%7D%2CitemLocationCountry%3AUS&sort=price&offset=0",
+  "total": 0,
+  "limit": 100,
+  "offset": 0
+ }
+}
