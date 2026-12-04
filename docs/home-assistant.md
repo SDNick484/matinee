@@ -411,3 +411,109 @@ to an id it doesn't know too, and Matinee can't tell the difference (it doesn't 
 play, open **Settings → Automations → Matinee plays on the Family Room TV → Traces**: a trace means the id matched; no
 trace means fix the id in the automation or in `HA_PLAY_WEBHOOK_URL`. The script's own **Traces** show which branch
 ran and whether the 60 second wait timed out. A `content_id` with anything else in it is stopped by the condition.
+
+## 8. A wanted movie at or under its target price
+
+The third thing Matinee can tell Home Assistant, and separate from both of the above: with `HA_PRICE_WEBHOOK_URL`
+set, a wanted movie whose cheapest eBay listing (shipping included) is at or under its target price is announced once
+per deal, so an automation can send a phone notification ([price-watch.md](price-watch.md) covers the eBay side).
+It is its own setting on purpose: an automation that logs watches must not fire on a price. With the setting empty,
+the default, nothing is sent, and the listing still shows on the Wanted list.
+
+### What Home Assistant receives
+
+`POST`, `Content-Type: application/json`, once per deal, from the nightly check and from saving a want with a new
+target:
+
+```json
+{"event": "matinee_price_drop", "title": "Heat", "year": 1995, "title_id": 412, "wanted_format": "4K UHD",
+ "target_price": 15.0, "total_price": 13.48, "item_price": 9.99, "shipping_price": 3.49,
+ "condition": "Very Good", "ships_from": "ZIP 937**",
+ "listing_title": "Heat 4K Ultra HD + Blu-ray Directors Definitive Edition",
+ "url": "https://www.ebay.com/itm/123456789012"}
+```
+
+Prices are US dollars. `condition` and `ships_from` are `null` when eBay gave none. Only public listing details are
+sent: never the seller, the eBay item id, your ZIP code, a note, a person, or the webhook URL.
+
+**Once per deal.** Matinee remembers every listing it has announced for a want, with the lowest total sent:
+
+| What the next check finds | Sent? |
+|---|---|
+| A listing at or under the target that was never announced | yes |
+| The same listing at the same price, or a higher one | no |
+| The same listing, cheaper than when it was announced | yes |
+| Another listing at or under the target | yes |
+| A listing announced before, back in the cheapest spot after another had it | no |
+| The cheapest listing is above the target | no, and nothing is recorded |
+| A listing announced before, after you raise the target | no |
+| A listing never announced, after you raise the target above its price | yes |
+
+Changing the target or the format does not forget what was announced; removing the want does. A POST that fails (Home
+Assistant down, a timeout, anything outside 200 to 299) is not recorded, so the next check, a night later or the next
+save, sends it again. Matinee waits up to 5 seconds for Home Assistant's answer, and a failure never fails a save or
+the nightly run: `/var/log/matinee.log` (and `/var/log/ops.log` for the nightly run) gets one line that names the host
+and the kind of failure (`Price watch: Home Assistant (host homeassistant.example.com) answered HTTP 404`), never the URL.
+
+### Set it up
+
+1. **The automation** (**Settings → Automations & Scenes → Create automation → Edit in YAML**), for Home Assistant
+   2024.10 or newer (older versions write `trigger:` / `platform:` / `service:`). Replace the webhook id and the
+   notify service (`notify.mobile_app_<your phone>`, from the Home Assistant companion app) with yours. It produces:
+
+   > **Matinee · Heat (1995) 4K UHD is $13.48**
+   > Your target is $15. Very Good. $9.99 + $3.49 shipping, ships from ZIP 937**.
+   > "Heat 4K Ultra HD + Blu-ray Directors Definitive Edition" (tap opens the listing)
+
+   ```yaml
+   alias: Matinee price drop
+   description: Tell my phone when a wanted movie is listed at or under its target price
+   mode: queued
+   triggers:
+     - trigger: webhook
+       webhook_id: "<id>"            # the last part of HA_PRICE_WEBHOOK_URL; treat it like a password
+       allowed_methods:
+         - POST
+       local_only: true              # only requests from your own network; drop it if Matinee is elsewhere
+   conditions:
+     - condition: template
+       value_template: "{{ trigger.json.event == 'matinee_price_drop' }}"
+   actions:
+     - action: notify.mobile_app_your_phone
+       data:
+         title: >-
+           Matinee · {{ trigger.json.title }}{% if trigger.json.year %} ({{ trigger.json.year }}){% endif %}
+           {{ trigger.json.wanted_format }} is ${{ '%.2f' | format(trigger.json.total_price) }}
+         message: |-
+           Your target is ${{ '%g' | format(trigger.json.target_price) }}.{% if trigger.json.condition %} {{ trigger.json.condition }}.{% endif %} ${{ '%.2f' | format(trigger.json.item_price) }}{% if trigger.json.shipping_price > 0 %} + ${{ '%.2f' | format(trigger.json.shipping_price) }} shipping{% else %}, free shipping{% endif %}{% if trigger.json.ships_from %}, ships from {{ trigger.json.ships_from }}{% endif %}.
+           "{{ trigger.json.listing_title }}"
+         data:
+           url: "{{ trigger.json.url }}"           # iOS: tapping the notification opens the listing
+           clickAction: "{{ trigger.json.url }}"   # Android: the same
+   ```
+
+   `mode: queued` keeps two prices found in the same nightly run from replacing each other.
+
+2. **Tell Matinee where it is.** The URL is a secret like `HA_WEBHOOK_URL`: it goes in `/etc/conf.d/matinee` on the
+   Matinee host only, never in a repo, and Matinee never logs, returns or sends it. It is given to the Flask service
+   (the check on save) and read by the nightly check from the same file, and never to `matinee-mcp`.
+
+   ```sh
+   vim /etc/conf.d/matinee        # HA_PRICE_WEBHOOK_URL=http://homeassistant.example.com:8123/api/webhook/<a long random id>
+   rc-service matinee restart
+   ```
+
+### Try it
+
+From a machine on the LAN. This sends a real notification to your phone. The id and the listing below are made up.
+
+```sh
+curl -s -i -X POST 'http://homeassistant.example.com:8123/api/webhook/<a long random id>' \
+  -H 'Content-Type: application/json' \
+  -d '{"event": "matinee_price_drop", "title": "Heat", "year": 1995, "title_id": 412, "wanted_format": "4K UHD", "target_price": 15.0, "total_price": 13.48, "item_price": 9.99, "shipping_price": 3.49, "condition": "Very Good", "ships_from": "ZIP 937**", "listing_title": "Heat 4K Ultra HD + Blu-ray Directors Definitive Edition", "url": "https://www.ebay.com/itm/123456789012"}'
+```
+
+Home Assistant answers an empty `200`, also for a webhook id it doesn't know, so check **Settings → Automations →
+Matinee price drop → Traces**: a trace means the id matched. To see a real one, set a target above a listing's
+price on the Wanted list (the check on save runs at once), or run the nightly check as root:
+`python3 /opt/matinee/ops/check_prices.py`.
