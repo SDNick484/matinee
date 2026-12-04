@@ -555,3 +555,92 @@ def test_no_response_carries_the_secret_or_the_zip(client, ebay, dark_knight):
     for text in texts:
         assert no_secrets(text)
 
+
+
+# ============================================================================== ops/check_prices.py
+def nightly(monkeypatch, *extra):
+    import ops.check_prices as cli
+    monkeypatch.setattr("sys.argv", ["check_prices.py", "--delay", "0", *extra])
+    return cli.main()
+
+
+@pytest.fixture
+def watched(client, dark_knight):
+    """The Dark Knight and Spirited Away wanted on 4K UHD with a target; Paddington 2 wanted in any format and a
+    Blu-ray want with no target are not watched."""
+    con = matinee.db()
+    spirited = seed_title(con, 129, copies=())
+    paddington = seed_title(con, 346648, copies=())
+    toy_story = seed_title(con, 862, copies=())
+    con.executemany("INSERT INTO wants (title_id, wanted_format, target_cents) VALUES (?, ?, ?)", [
+        (dark_knight, "4K UHD", 1500), (spirited, "4K UHD", 2000), (paddington, None, None), (toy_story, "Blu-ray", None)])
+    con.commit()
+    return {"dark_knight": dark_knight, "spirited": spirited}
+
+
+def by_query(answers):
+    return lambda q: answers.get(q, "search-no-results")
+
+
+def test_the_nightly_run_checks_every_watched_want_with_one_token(client, ebay, watched, monkeypatch, capsys):
+    asked = []
+    ebay.search = lambda q: asked.append(q) or ("search-the-dark-knight-4k" if q.startswith("The Dark Knight") else "search-no-results")
+    assert nightly(monkeypatch) == 0
+    assert sorted(asked) == ["Spirited Away 4K", "The Dark Knight 4K"] and len(ebay.tokens()) == 1
+    assert offer_row(watched["dark_knight"])["listing_title"] == DK_LISTING
+    assert offer_row(watched["spirited"])["item_id"] is None and offer_row(watched["spirited"])["checked_at"]
+    out = capsys.readouterr()
+    assert out.out.strip().splitlines()[-1].endswith("eBay price check: 2 checked, 1 with a listing, 1 with none, 0 errors.")
+    assert len(out.out.strip().splitlines()) == 1 and out.err == ""
+    assert no_secrets(out.out) and "Art Work" not in out.out          # counts only
+
+
+def test_the_oldest_check_goes_first(client, ebay, watched, monkeypatch):
+    con = matinee.db()
+    con.execute("INSERT INTO want_offers (title_id, checked_at) VALUES (?, '2026-12-01T04:00:00Z')", (watched["dark_knight"],))
+    con.commit()
+    asked = []
+    ebay.search = lambda q: asked.append(q) or "search-no-results"
+    nightly(monkeypatch)
+    assert asked == ["Spirited Away 4K", "The Dark Knight 4K"]                  # never checked, then the oldest
+
+
+def test_one_title_failing_does_not_end_the_run(client, ebay, watched, monkeypatch, capsys):
+    ebay.search = lambda q: "error-500" if q.startswith("Spirited") else "search-the-dark-knight-4k"
+    assert nightly(monkeypatch) == 0
+    assert offer_row(watched["dark_knight"])["listing_title"] == DK_LISTING and offer_row(watched["spirited"]) is None
+    out = capsys.readouterr()
+    assert f"title {watched['spirited']}: " in out.err and "HTTP 500, errorId 12000" in out.err
+    assert "1 checked, 1 with a listing, 0 with none, 1 errors." in out.out
+    assert no_secrets(out.out + out.err)
+
+
+def test_a_used_up_quota_ends_the_run(client, ebay, watched, monkeypatch, capsys):
+    ebay.search = "error-429"
+    assert nightly(monkeypatch) == 0
+    assert len(ebay.searches()) == 1
+    assert "0 checked, 0 with a listing, 0 with none, 1 errors; stopped early (rate_limited)." in capsys.readouterr().out
+
+
+def test_a_refused_key_ends_the_run_with_one_line(client, ebay, watched, monkeypatch, capsys):
+    con = matinee.db()
+    con.execute("INSERT INTO want_offers (title_id, checked_at) VALUES (?, '2026-12-01T04:00:00Z')", (watched["dark_knight"],))
+    con.commit()
+    ebay.token = "token-failure"
+    assert nightly(monkeypatch) == 0
+    out = capsys.readouterr()
+    assert ebay.searches() == [] and offer_row(watched["dark_knight"])["checked_at"] == "2026-12-01T04:00:00Z"
+    lines = (out.out + out.err).strip().splitlines()
+    assert len(lines) == 1 and "eBay price check stopped" in lines[0] and "HTTP 401" in lines[0]
+    assert no_secrets(lines[0])
+
+
+def test_without_ebay_the_run_skips(client, ebay, watched, monkeypatch, capsys):
+    monkeypatch.setattr("app.EBAY_CLIENT_ID", "")
+    assert nightly(monkeypatch) == 0
+    assert ebay.requests == [] and "eBay is not configured" in capsys.readouterr().out
+
+
+def test_nothing_watched_asks_nothing(client, ebay, monkeypatch, capsys):
+    assert nightly(monkeypatch) == 0
+    assert ebay.requests == [] and "nothing to check" in capsys.readouterr().out

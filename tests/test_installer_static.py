@@ -277,6 +277,8 @@ def test_ebay_settings_are_written_exported_and_documented():
         assert f" {key} " in f" {export} ", key
         assert key not in mcp_export, key
         assert re.search(rf"^# .+\n{key}=$", env, re.M), key
+    refresh = (ROOT / "ops" / "matinee-refresh").read_text(encoding="utf-8")
+    assert 'if [ -n "${EBAY_CLIENT_ID:-}" ]' in refresh and "ops/check_prices.py" in refresh
 
 
 def test_prices_module_is_shipped():
