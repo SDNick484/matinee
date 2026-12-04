@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 import app as matinee
+from conftest import seed_title
 from test_copy_details import old_database, point_app_at
 
 OFFER_COLUMNS = ["title_id", "item_id", "listing_title", "url", "item_cents", "shipping_cents", "total_cents",
@@ -154,6 +155,8 @@ class FakeEbay:
         elif url.startswith(matinee.EBAY_SEARCH_URL + "?"):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["q"][0]
             name = self.search(q) if callable(self.search) else self.search
+        elif url.startswith("http://127.0.0.1:1/"):            # the Wish Lists app, down in these tests
+            raise urllib.error.URLError("connection refused")
         else:
             raise AssertionError(f"unexpected request to {url}")
         if isinstance(name, BaseException):
@@ -369,3 +372,186 @@ def test_an_unreadable_answer_is_unavailable(ebay, monkeypatch):
     with pytest.raises(matinee.PriceError) as e:
         matinee.ebay_search(TOKEN, "The Dark Knight", "4K UHD")
     assert e.value.reason == "unavailable"
+
+
+# ============================================================================== the check on save and the API
+API_KEY = "test-write-key-0123456789"
+DK_LISTING = "The Dark Knight (Ultra HD, Blu-ray, 2008) 4K UHD Art Work Got Wet"
+
+
+def bearer():
+    return {"Authorization": f"Bearer {API_KEY}"}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    from test_wishlist import FakeTmdb
+    monkeypatch.setattr("app.DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr("app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("app.IMAGE_DIR", tmp_path / "images")
+    monkeypatch.setattr("app._standalone_db", None)
+    monkeypatch.setattr("app.LAN_EDIT", False)
+    monkeypatch.setattr("app.PUBLIC_VIEW", True)
+    monkeypatch.setattr("app.MATINEE_API_KEY", API_KEY)
+    monkeypatch.setattr("app.TMDB_READ_TOKEN", "test-token")
+    monkeypatch.setattr("app.tmdb_get", FakeTmdb())
+    monkeypatch.setattr("app.WISHLIST_URL", "http://127.0.0.1:1")
+    matinee.init_db()
+    with matinee.app.test_client() as c:
+        yield c
+
+
+@pytest.fixture
+def dark_knight(client):
+    return seed_title(matinee.db(), 155, copies=(), digital=("Digital HD",))
+
+
+def want(client, **body):
+    return client.post("/admin/api/wants", headers=bearer(), json=body)
+
+
+def offer_row(tid):
+    r = matinee.db().execute("SELECT * FROM want_offers WHERE title_id=?", (tid,)).fetchone()
+    return dict(r) if r else None
+
+
+def test_saving_a_target_checks_that_title_and_returns_the_listing(client, ebay, dark_knight):
+    res = want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert res.status_code == 201
+    offer = res.get_json()["want"]["offer"]
+    assert offer == {"found": True, "listing_title": DK_LISTING, "url": offer["url"], "item_price": 9.99,
+                     "shipping_price": 4.99, "total_price": 14.98, "condition": "Good", "ships_from": "ZIP 333**",
+                     "checked_at": offer["checked_at"], "meets_target": True}
+    assert offer["url"].startswith("https://www.ebay.com/itm/287721504756") and offer["checked_at"].endswith("Z")
+    assert len(ebay.tokens()) == 1 and len(ebay.searches()) == 1
+    assert offer_row(dark_knight)["item_id"] == "v1|287721504756|0"
+
+
+def test_a_lower_target_is_checked_again_with_the_same_token(client, ebay, dark_knight):
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    offer = want(client, title_id=dark_knight, format="4K UHD", target_price=14).get_json()["want"]["offer"]
+    assert offer["total_price"] == 14.98 and offer["meets_target"] is False
+    assert len(ebay.tokens()) == 1 and len(ebay.searches()) == 2
+
+
+def test_a_save_that_keeps_the_target_and_format_does_not_check(client, ebay, dark_knight):
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    want(client, title_id=dark_knight, format="4K UHD", note="steelbook")              # no target_price key: kept
+    want(client, title_id=dark_knight, format="4K UHD", target_price="15.00", note="x")
+    assert len(ebay.searches()) == 1
+
+
+def test_no_target_and_no_physical_format_means_no_check(client, ebay, dark_knight):
+    want(client, title_id=dark_knight, format="4K UHD")
+    want(client, title_id=dark_knight, format=None)
+    assert ebay.requests == [] and offer_row(dark_knight) is None
+
+
+@pytest.mark.parametrize("token, search, words", [
+    ("token-success", "error-500", ["500", "12000"]),
+    ("token-success", "error-429", ["429", "2001"]),
+    ("token-failure", "search-the-dark-knight-4k", ["401"]),
+    ("token-success", urllib.error.URLError("no route"), ["URLError"]),
+])
+def test_the_save_stands_when_the_check_fails(client, ebay, dark_knight, caplog, token, search, words):
+    ebay.token, ebay.search = token, search
+    with caplog.at_level("WARNING"):
+        res = want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert res.status_code == 201
+    body = res.get_json()["want"]
+    assert body["target_price"] == 15 and body["offer"] is None
+    assert offer_row(dark_knight) is None
+    log = caplog.text
+    assert "eBay" in log and all(w in log for w in words), log
+    assert no_secrets(log) and "Invalid access token" not in log
+
+
+def test_an_unexpected_error_in_the_check_does_not_fail_the_save(client, ebay, dark_knight, monkeypatch, caplog):
+    monkeypatch.setattr("app.check_want", lambda con, title_id, token=None: 1 / 0)
+    with caplog.at_level("WARNING"):
+        assert want(client, title_id=dark_knight, format="4K UHD", target_price=15).status_code == 201
+    assert "ZeroDivisionError" in caplog.text
+
+
+def test_with_ebay_off_nothing_is_asked(client, ebay, dark_knight, monkeypatch):
+    monkeypatch.setattr("app.EBAY_CLIENT_ID", "")
+    res = want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert res.status_code == 201 and res.get_json()["want"]["offer"] is None and ebay.requests == []
+
+
+def test_nothing_found_is_kept_with_its_time(client, ebay, dark_knight):
+    ebay.search = "search-no-results"
+    offer = want(client, title_id=dark_knight, format="4K UHD", target_price=15).get_json()["want"]["offer"]
+    assert offer == {"found": False, "listing_title": None, "url": None, "item_price": None, "shipping_price": None,
+                     "total_price": None, "condition": None, "ships_from": None, "checked_at": offer["checked_at"],
+                     "meets_target": False}
+    assert offer_row(dark_knight)["item_id"] is None and offer_row(dark_knight)["checked_at"] == offer["checked_at"]
+
+
+def test_a_failed_check_keeps_the_listing_from_before(client, ebay, dark_knight):
+    first = want(client, title_id=dark_knight, format="4K UHD", target_price=15).get_json()["want"]["offer"]
+    ebay.search = "error-500"
+    offer = want(client, title_id=dark_knight, format="4K UHD", target_price=12).get_json()["want"]["offer"]
+    assert offer["listing_title"] == DK_LISTING and offer["checked_at"] == first["checked_at"]
+    assert offer["meets_target"] is False                       # against the new target
+
+
+def test_a_new_physical_format_drops_the_listing_and_looks_again(client, ebay, dark_knight, monkeypatch):
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    asked = []
+    ebay.search = lambda q: asked.append(q) or "search-no-results"
+    offer = want(client, title_id=dark_knight, format="Blu-ray").get_json()["want"]["offer"]
+    assert asked == ["The Dark Knight Blu-ray"] and offer["found"] is False
+    monkeypatch.setattr("app.EBAY_CLIENT_ID", "")              # with eBay off the old listing still goes
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert offer_row(dark_knight) is None
+
+
+@pytest.mark.parametrize("body", [{"format": None}, {"format": "Digital 4K"}, {"format": "4K UHD", "target_price": None}])
+def test_clearing_the_target_drops_the_listing(client, ebay, dark_knight, body):
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    res = want(client, title_id=dark_knight, **body)
+    assert res.get_json()["want"]["target_price"] is None and res.get_json()["want"]["offer"] is None
+    assert offer_row(dark_knight) is None
+
+
+def test_the_listing_goes_with_the_want(client, ebay, dark_knight):
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert client.delete(f"/admin/api/titles/{dark_knight}/want", headers=bearer()).status_code == 200
+    assert offer_row(dark_knight) is None
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert client.post("/admin/api/copies", headers=bearer(),
+                       json={"title_id": dark_knight, "kind": "physical", "format": "4K UHD"}).status_code == 201
+    assert offer_row(dark_knight) is None
+
+
+def test_the_wants_list_carries_the_offer_and_when_prices_were_checked(client, ebay, dark_knight, monkeypatch):
+    body = client.get("/admin/api/wants", headers=bearer()).get_json()
+    assert body["prices"] == {"configured": True, "checked_at": None}
+    checked = want(client, title_id=dark_knight, format="4K UHD", target_price=15).get_json()["want"]["offer"]["checked_at"]
+    body = client.get("/admin/api/wants", headers=bearer()).get_json()
+    assert body["prices"] == {"configured": True, "checked_at": checked}
+    assert body["wants"][0]["offer"]["listing_title"] == DK_LISTING and body["wants"][0]["offer"]["meets_target"]
+    monkeypatch.setattr("app.EBAY_CLIENT_SECRET", "")
+    assert client.get("/admin/api/wants", headers=bearer()).get_json()["prices"]["configured"] is False
+    assert client.get("/admin/api/me", headers=bearer()).get_json()["prices"] is False
+    monkeypatch.setattr("app.EBAY_CLIENT_SECRET", SECRET)
+    assert client.get("/admin/api/me", headers=bearer()).get_json()["prices"] is True
+
+
+def test_listings_are_editor_only(client, ebay, dark_knight):
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    for url in (f"/api/titles/{dark_knight}", "/api/titles", "/api/stats", "/api/search?q=dark"):
+        text = client.get(url).get_data(as_text=True)
+        assert "offer" not in text and "Art Work Got Wet" not in text and "ebay" not in text.lower(), url
+        assert "14.98" not in text and "333**" not in text, url
+    assert client.get("/admin/api/wants").status_code == 401
+
+
+def test_no_response_carries_the_secret_or_the_zip(client, ebay, dark_knight):
+    texts = [want(client, title_id=dark_knight, format="4K UHD", target_price=15).get_data(as_text=True)]
+    for url in ("/admin/api/wants", f"/admin/api/titles/{dark_knight}", "/admin/api/me", f"/api/titles/{dark_knight}"):
+        texts.append(client.get(url, headers=bearer()).get_data(as_text=True))
+    for text in texts:
+        assert no_secrets(text)
+

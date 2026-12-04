@@ -14,6 +14,7 @@ from flask import abort
 from settings import WISHLIST_URL, WISHLIST_MOVIE_URL
 from common import clean, fold, make_err
 from db import FORMATS, NOTE_MAX
+from prices import get_offer
 
 
 ALL_FORMATS = [f for kind in FORMATS.values() for f in kind]
@@ -87,7 +88,8 @@ def get_want(con, title_id):
     r = con.execute("SELECT wanted_format, note, created_at, target_cents FROM wants WHERE title_id=?",
                     (title_id,)).fetchone()
     return {"wanted_format": r["wanted_format"], "note": r["note"], "created_at": r["created_at"],
-            "target_price": target_dollars(r["target_cents"])} if r else None
+            "target_price": target_dollars(r["target_cents"]),
+            "offer": get_offer(con, title_id, r["target_cents"])} if r else None
 
 
 def wishes_for_title(con, title_id):
@@ -112,7 +114,8 @@ def list_wants(con, image_url, poster_file_of):
                     "poster_url": image_url(poster_file_of(r), r["fetched_at"]),
                     "wanted_format": r["wanted_format"], "note": r["note"], "owned_formats": owned,
                     "pushed_to": pushed, "created_at": r["created_at"],
-                    "target_price": target_dollars(r["target_cents"])})
+                    "target_price": target_dollars(r["target_cents"]),
+                    "offer": get_offer(con, r["title_id"], r["target_cents"])})
     return out
 
 

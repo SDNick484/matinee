@@ -10,7 +10,7 @@ import base64, json, re, time, urllib.error, urllib.parse, urllib.request
 from decimal import Decimal, InvalidOperation
 
 from settings import EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_SHIP_ZIP, UA
-from common import fold
+from common import fold, now_iso
 
 
 EBAY_TOKEN_URL = "https://api.ebay.com/identity/v1/oauth2/token"
@@ -261,3 +261,74 @@ def best_offer(items, title, year, wanted_format):
         if offer and (best is None or offer["total_cents"] < best["total_cents"]):
             best = offer
     return best
+
+
+# ----------------------------------------------------------------------------- stored listings
+OFFER_FIELDS = ("item_id", "listing_title", "url", "item_cents", "shipping_cents", "total_cents", "condition",
+                "ships_from")
+PHYSICAL_FORMATS = tuple(EBAY_QUERY_WORD)
+
+
+def _dollars(cents):
+    return None if cents is None else round(cents / 100, 2)
+
+
+def offer_out(row, target_cents):
+    """The API's `offer` for a stored row: null when never checked; else the listing (or nulls when nothing was
+    found), when it was checked, and whether the total is at or under the target."""
+    if row is None or target_cents is None:
+        return None
+    found = row["item_id"] is not None
+    return {"found": found, "listing_title": row["listing_title"], "url": row["url"],
+            "item_price": _dollars(row["item_cents"]), "shipping_price": _dollars(row["shipping_cents"]),
+            "total_price": _dollars(row["total_cents"]), "condition": row["condition"],
+            "ships_from": row["ships_from"], "checked_at": row["checked_at"],
+            "meets_target": found and row["total_cents"] <= target_cents}
+
+
+def get_offer(con, title_id, target_cents):
+    row = con.execute("SELECT * FROM want_offers WHERE title_id=?", (title_id,)).fetchone()
+    return offer_out(row, target_cents)
+
+
+def discard_offer(con, title_id):
+    """Forget the stored listing (the target was cleared or the format changed, decision 23). The caller commits."""
+    con.execute("DELETE FROM want_offers WHERE title_id=?", (title_id,))
+
+
+def prices_status(con):
+    """The Wanted page's "Prices from eBay, checked …" line: whether eBay is set up and the newest check."""
+    newest = con.execute("SELECT max(checked_at) FROM want_offers").fetchone()[0]
+    return {"configured": ebay_configured(), "checked_at": newest}
+
+
+def watched_title_ids(con):
+    """Every want that is watched: a physical format and a target price, oldest check first."""
+    qs = ",".join("?" * len(PHYSICAL_FORMATS))
+    return [r[0] for r in con.execute(
+        f"SELECT w.title_id FROM wants w LEFT JOIN want_offers o ON o.title_id = w.title_id "
+        f"WHERE w.target_cents IS NOT NULL AND w.wanted_format IN ({qs}) "
+        f"ORDER BY COALESCE(o.checked_at, '') ASC, w.title_id ASC", PHYSICAL_FORMATS)]
+
+
+def check_want(con, title_id, token=None):
+    """Check one watched want on eBay and store the cheapest match (or that there was none). The single entry point
+    for the check on save and the nightly run. Returns the API `offer`, or None when the want is not watched (any
+    stored listing is then dropped). A PriceError leaves the stored row as it was. Commits."""
+    w = con.execute("SELECT w.wanted_format, w.target_cents, t.title, t.year FROM wants w "
+                    "JOIN titles t ON t.id = w.title_id WHERE w.title_id=?", (title_id,)).fetchone()
+    if w is None or w["target_cents"] is None or w["wanted_format"] not in PHYSICAL_FORMATS:
+        discard_offer(con, title_id)
+        con.commit()
+        return None
+    items = ebay_search(token or ebay_token(), w["title"], w["wanted_format"])
+    best = best_offer(items, w["title"], w["year"], w["wanted_format"]) or dict.fromkeys(OFFER_FIELDS)
+    cols = ", ".join(OFFER_FIELDS)
+    # INSERT ... SELECT ... WHERE EXISTS: a want removed while eBay was asked leaves nothing behind
+    con.execute(f"INSERT INTO want_offers (title_id, {cols}, checked_at) "
+                f"SELECT ?, {', '.join('?' * len(OFFER_FIELDS))}, ? WHERE EXISTS (SELECT 1 FROM wants WHERE title_id=?) "
+                f"ON CONFLICT(title_id) DO UPDATE SET {', '.join(f'{c}=excluded.{c}' for c in OFFER_FIELDS)}, "
+                f"checked_at=excluded.checked_at",
+                (title_id, *(best[c] for c in OFFER_FIELDS), now_iso(), title_id))
+    con.commit()
+    return get_offer(con, title_id, w["target_cents"])

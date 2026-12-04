@@ -367,7 +367,8 @@ def test_wants_list_is_newest_first_with_owned_formats_and_pushed_to(client, dar
 
 
 def test_wants_list_is_empty_to_begin_with(client):
-    assert client.get("/admin/api/wants", headers=bearer()).get_json() == {"wants": []}
+    assert client.get("/admin/api/wants", headers=bearer()).get_json() == {
+        "wants": [], "prices": {"configured": False, "checked_at": None}}
 
 
 def test_the_read_key_may_read_the_wants_but_not_write(client, monkeypatch, dark_knight):
