@@ -82,6 +82,12 @@ HA_WEBHOOK_TIMEOUT = 3  # seconds per socket operation; the request runs on a da
 # Home Assistant webhook that starts a film on the Family Room TV (play.py); empty = Play is off. A SECRET like
 # HA_WEBHOOK_URL: never logged (the host only), never returned by a route, never put in a payload.
 HA_PLAY_WEBHOOK_URL = os.environ.get("HA_PLAY_WEBHOOK_URL", "").strip()
+# eBay price check for the wish list (prices.py, ops/check_prices.py). Empty EBAY_CLIENT_ID or EBAY_CLIENT_SECRET = off.
+# The secret is never logged, returned or put in an error. EBAY_SHIP_ZIP is personal (the buyer ZIP eBay quotes
+# shipping to): it goes to eBay in a request header only, never into a log line or a response.
+EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "").strip()
+EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "").strip()
+EBAY_SHIP_ZIP = os.environ.get("EBAY_SHIP_ZIP", "").strip()
 TMDB_READ_TOKEN = os.environ.get("TMDB_READ_TOKEN", "").strip()
 TMDB_API = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p"

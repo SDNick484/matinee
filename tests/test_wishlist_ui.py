@@ -410,3 +410,94 @@ def test_the_public_pages_carry_no_target_price(server, browser, dark_knight):
     assert page.locator(".price-box").count() == 0
     assert "13.48" not in page.content() and "target" not in page.locator(".detail-view").inner_text().lower()
     assert errors == []
+
+
+# ============================================================================== eBay listings (schema v16)
+DK_OFFER = ("v1|287721504756|0", "The Dark Knight (Ultra HD, Blu-ray, 2008) 4K UHD Art Work Got Wet",
+            "https://www.ebay.com/itm/287721504756", 999, 499, 1498, "Good", "ZIP 333**", "2026-12-03T04:10:00Z")
+
+
+def _seed_listings(dark_knight):
+    """The Dark Knight at $14.98 under a $15 target; Spirited Away at $17.20 over a $12 target; Paddington 2 checked
+    with nothing found; Toy Story with a target and no check yet. Newest want first on the Wanted list."""
+    import app as core
+    con = core.connect()
+    spirited = seed_title(con, 129, copies=())
+    paddington = seed_title(con, 346648, copies=())
+    toy_story = seed_title(con, 862, copies=())
+    con.executemany("INSERT INTO wants (title_id, wanted_format, target_cents, created_at) VALUES (?, ?, ?, ?)", [
+        (dark_knight, "4K UHD", 1500, "2026-11-20 10:00:00"), (spirited, "4K UHD", 1200, "2026-11-19 10:00:00"),
+        (paddington, "Blu-ray", 1200, "2026-11-18 10:00:00"), (toy_story, "DVD", 500, "2026-11-17 10:00:00")])
+    cols = "(title_id, item_id, listing_title, url, item_cents, shipping_cents, total_cents, condition, ships_from, checked_at)"
+    con.execute(f"INSERT INTO want_offers {cols} VALUES (?,?,?,?,?,?,?,?,?,?)", (dark_knight, *DK_OFFER))
+    con.execute(f"INSERT INTO want_offers {cols} VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (spirited, "v1|366012345678|0", "Spirited Away 4K Ultra HD + Blu-ray Steelbook NEW Sealed",
+                 "https://www.ebay.com/itm/366012345678", 1720, 0, 1720, "Brand New", "ZIP 088**", "2026-12-03T04:11:00Z"))
+    con.execute("INSERT INTO want_offers (title_id, checked_at) VALUES (?, '2026-12-03T04:12:00Z')", (paddington,))
+    con.commit()
+    con.close()
+
+
+@pytest.fixture
+def ebay_on(monkeypatch):
+    """eBay configured, but the check itself stubbed: no test reaches eBay."""
+    monkeypatch.setattr("app.EBAY_CLIENT_ID", "Matinee-test-PRD-0a1b2c3d4-e5f6a7b8")
+    monkeypatch.setattr("app.EBAY_CLIENT_SECRET", "PRD-0a1b2c3d4e5f-test-secret-9876")
+    monkeypatch.setattr("app.check_want", lambda con, title_id, token=None: None)
+
+
+def test_the_wanted_view_shows_every_listing_state(server, browser, dark_knight, ebay_on):
+    _seed_listings(dark_knight)
+    page, errors = _page(browser)
+    page.goto(f"{server}/admin#/wanted")
+    page.wait_for_selector("#wanted-list .wanted-row")
+    assert "Prices from eBay, checked " in page.locator(".prices-note").inner_text()
+    rows = page.locator(".wanted-row")
+    boxes = [rows.nth(i).locator(".price-box") for i in range(4)]
+    assert [b.get_attribute("data-status") for b in boxes] == ["at-target", "above", "not-found", "target"]
+    at, above, none, pending = (b.inner_text() for b in boxes)
+    assert "$14.98 with shipping · at or under your $15" in at
+    assert "“The Dark Knight (Ultra HD, Blu-ray, 2008) 4K UHD Art Work Got Wet” · Good" in at
+    assert "$9.99 + $4.99 shipping · ships from ZIP 333**" in at and "View on eBay ›" in at
+    assert "$17.20 with shipping · target $12" in above and "$17.20, free shipping · ships from ZIP 088**" in above
+    assert none.strip() == "No listings found · target $12"
+    assert pending.strip() == "Target $5 · not checked yet"
+    link = boxes[0].locator("a.price-box-link")
+    assert link.get_attribute("href") == "https://www.ebay.com/itm/287721504756"
+    assert link.get_attribute("target") == "_blank" and "noopener" in link.get_attribute("rel")
+    for width in (360, 412):
+        page.set_viewport_size({"width": width, "height": 915})
+        _no_sideways_scroll(page)
+        assert link.bounding_box()["height"] >= 44
+    # the link takes its own tap: a new tab for eBay, the Wanted list stays (the row's title link is not followed)
+    page.route("https://www.ebay.com/**", lambda route: route.fulfill(status=200, body="eBay listing"))
+    with page.context.expect_page() as popup:
+        link.click()
+    assert popup.value.url.startswith("https://www.ebay.com/itm/287721504756")
+    assert page.url.endswith("#/wanted")
+    rows.nth(0).locator(".result-title").click()                          # the row still opens the title page
+    page.wait_for_selector(".detail-view")
+    box = page.locator("#want-block .price-box")
+    assert box.get_attribute("data-status") == "at-target" and "$14.98 with shipping" in box.inner_text()
+    assert box.locator("a.price-box-link").get_attribute("href") == "https://www.ebay.com/itm/287721504756"
+    _no_sideways_scroll(page)
+    assert errors == []
+
+
+def test_without_ebay_there_is_no_prices_line_and_no_not_checked(server, browser, dark_knight):
+    _seed_listings(dark_knight)
+    page, errors = _page(browser)
+    page.goto(f"{server}/admin#/wanted")
+    page.wait_for_selector("#wanted-list .wanted-row")
+    assert page.locator(".prices-note").count() == 0
+    assert page.locator(".wanted-row").nth(3).locator(".price-box").inner_text().strip() == "Target $5"
+    assert errors == []
+
+
+def test_the_public_title_page_shows_no_listing(server, browser, dark_knight, ebay_on):
+    _seed_listings(dark_knight)
+    page, errors = _page(browser)
+    page.goto(f"{server}/#/t/{dark_knight}")
+    page.wait_for_selector(".detail-view")
+    assert page.locator(".price-box").count() == 0 and "Art Work Got Wet" not in page.content()
+    assert errors == []

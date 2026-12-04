@@ -20,17 +20,47 @@ import { openModal } from "./modal.js";
     return Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
   }
 
+  // 13.48 -> "$13.48": a listing's prices always show cents.
+  function moneyLabel(n) {
+    return `$${Number(n).toFixed(2)}`;
+  }
+
   // The price box (spec 2026-11-27-wishlist-price-watch-design §3.2, §3.3), shared by the Wanted row and the title
   // page's want block. data-status names what it shows. Only a want with a physical format has one: "none" (no target
-  // yet, with a button that opens the want form) and "target". Later states (a listing found, at or under target,
-  // nothing found, not checked yet) are further branches here, each filling the same .price-box element.
-  function priceBoxHTML(want) {
+  // yet, with a button that opens the want form), "target" (not checked yet; it says so only while eBay is set up,
+  // `checking`), "not-found", "above" and "at-target" (the cheapest eBay listing, with a link of its own).
+  function priceBoxHTML(want, checking) {
     if (!FORMATS.physical.includes(want.wanted_format)) return "";
     if (want.target_price == null) {
       return `<div class="price-box" data-status="none"><span class="price-line">No target price set ·</span>
         <button type="button" class="price-box-set" data-price-set>Set one ›</button></div>`;
     }
-    return `<div class="price-box" data-status="target"><span class="price-line">Target ${esc(dollarsLabel(want.target_price))}</span></div>`;
+    const target = dollarsLabel(want.target_price);
+    const offer = want.offer;
+    if (!offer) {
+      return `<div class="price-box" data-status="target"><span class="price-line">Target ${esc(target)}${checking ? " · not checked yet" : ""}</span></div>`;
+    }
+    if (!offer.found) {
+      return `<div class="price-box" data-status="not-found"><span class="price-line">No listings found · target ${esc(target)}</span></div>`;
+    }
+    const total = moneyLabel(offer.total_price);
+    const head = offer.meets_target ? `${total} with shipping · at or under your ${target}` : `${total} with shipping · target ${target}`;
+    const cost = offer.shipping_price > 0
+      ? `${moneyLabel(offer.item_price)} + ${moneyLabel(offer.shipping_price)} shipping`
+      : `${moneyLabel(offer.item_price)}, free shipping`;
+    const where = offer.ships_from ? ` · ships from ${offer.ships_from}` : "";
+    const link = /^https:\/\/www\.ebay\.com\//.test(offer.url || "")
+      ? `<a class="price-box-link" href="${esc(offer.url)}" target="_blank" rel="noopener noreferrer">View on eBay ›</a>` : "";
+    return `<div class="price-box" data-status="${offer.meets_target ? "at-target" : "above"}">
+      <span class="price-line price-total">${esc(head)}</span>
+      <span class="price-line">“${esc(offer.listing_title)}”${offer.condition ? ` · ${esc(offer.condition)}` : ""}</span>
+      <div class="price-detail"><span class="price-line">${esc(cost + where)}</span>${link}</div></div>`;
+  }
+
+  // "Dec 3, 4:10 AM" for the Wanted page's "Prices from eBay, checked …" line.
+  function checkedLabel(iso) {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
 
   function pushedNames(wishes) {
@@ -53,7 +83,7 @@ import { openModal } from "./modal.js";
     return `<div class="want-block has-want" id="want-block">
       <div class="want-row"><span class="want-label">${label}</span>${title.owned ? "" : wantChipHTML(want.wanted_format)}</div>
       ${want.note ? `<div class="want-note">${esc(want.note)}</div>` : ""}
-      ${priceBoxHTML(want)}
+      ${priceBoxHTML(want, Boolean(state.me && state.me.prices))}
       ${pushed}
       <div class="want-actions">
         <button type="button" class="btn btn-sm btn-ghost" id="btn-want">Want…</button>
@@ -221,9 +251,10 @@ import { openModal } from "./modal.js";
       return;
     }
     container.innerHTML = `<div style="text-align:center;padding:48px 16px;color:var(--ink-2)">Loading the wish list…</div>`;
-    let wants;
+    let wants, prices;
     try {
-      wants = (await api("/admin/api/wants")).wants;
+      ({ wants, prices } = await api("/admin/api/wants"));
+      prices = prices || { configured: false, checked_at: null };
     } catch (err) {
       if (seq !== state.routeSeq) return;
       container.innerHTML = `<div class="empty-state"><h2>Unable to load the wish list</h2><p>${esc(err.message)}</p></div>`;
@@ -234,6 +265,7 @@ import { openModal } from "./modal.js";
       <div class="wanted-view">
         <h1 style="font-size:var(--fs-xl);font-weight:800;margin:var(--s2) 0 var(--s1)">Wanted</h1>
         <p style="color:var(--ink-2);font-size:var(--fs-sm);margin:0">Movies to buy. Adding a copy in the format wanted takes it off the list.</p>
+        ${prices.configured && prices.checked_at ? `<p class="prices-note">Prices from eBay, checked ${esc(checkedLabel(prices.checked_at))}.</p>` : ""}
         ${wants.length === 0
           ? `<div class="empty-state" style="margin-top:var(--s4)"><h2>Nothing wanted yet</h2><p>Use Want to buy on a title page, or when you add a movie.</p></div>`
           : `<div class="results-list" id="wanted-list">${wants.map((w) => {
@@ -247,7 +279,7 @@ import { openModal } from "./modal.js";
                   <div class="result-year">${w.year ? esc(w.year) : ""}</div>
                   <div>${wantChipHTML(w.wanted_format)}</div>
                   ${w.note ? `<div class="want-note">${esc(w.note)}</div>` : ""}
-                  ${priceBoxHTML(w)}
+                  ${priceBoxHTML(w, prices.configured)}
                   ${w.owned_formats.length ? `<div class="want-pushed">Owned: ${esc(w.owned_formats.join(", "))}</div>` : ""}
                   ${w.pushed_to.length ? `<div class="want-pushed">On ${w.pushed_to.map((n) => esc(n) + "’s").join(", ")} wish list</div>` : ""}
                 </div></div>`;

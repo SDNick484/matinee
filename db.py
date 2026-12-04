@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS omdb_ratings (
 );
 CREATE INDEX IF NOT EXISTS omdb_ratings_fetched ON omdb_ratings(fetched_at);
 """
-SCHEMA_VERSION = "15"
+SCHEMA_VERSION = "16"
 
 # v10 copy details. The limits mirror the CHECKs on `copies`; the app validates first and answers 400 with a sentence.
 CODE_STATUSES = ("none", "unredeemed", "redeemed", "expired")   # a physical copy's digital code; digital copies stay "none"
@@ -384,6 +384,26 @@ def migrate(con):
     if "target_cents" not in want_cols:
         con.execute("ALTER TABLE wants ADD COLUMN target_cents INTEGER "
                     "CHECK (target_cents IS NULL OR (target_cents >= 1 AND target_cents <= 99999))")
+
+    # v16: the cheapest matching eBay listing for a watched want (spec 2026-11-27-wishlist-price-watch-design §6), one
+    # row per want and gone with it. A check that found nothing keeps the row with empty listing fields, so checked_at
+    # survives. Public listing details only: nothing about the seller is stored (the eBay exemption from account
+    # deletion notifications depends on it). Editor-only like the want.
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS want_offers (
+      title_id       INTEGER PRIMARY KEY REFERENCES wants(title_id) ON DELETE CASCADE,
+      item_id        TEXT,
+      listing_title  TEXT,
+      url            TEXT,
+      item_cents     INTEGER CHECK (item_cents IS NULL OR item_cents >= 0),
+      shipping_cents INTEGER CHECK (shipping_cents IS NULL OR shipping_cents >= 0),
+      total_cents    INTEGER CHECK (total_cents IS NULL OR total_cents >= 0),
+      condition      TEXT,
+      ships_from     TEXT,
+      checked_at     TEXT NOT NULL,
+      CHECK ((item_id IS NULL) = (total_cents IS NULL))
+    );
+    """)
 
 
 def init_db():

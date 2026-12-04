@@ -2966,6 +2966,35 @@ main#view {
   cursor: pointer;
 }
 .price-box-set:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-card); }
+/* A listing found on eBay (wishlist.js priceBoxHTML): the total, the listing's title and condition, then the price
+   with shipping, where it ships from and its own link, each on a line of its own. At or under the target it is lit. */
+.price-box[data-status="above"] .price-line,
+.price-box[data-status="at-target"] .price-line,
+.price-detail { flex-basis: 100%; }
+.price-box[data-status="above"] .price-total,
+.price-box[data-status="not-found"] .price-line { color: var(--ink); font-weight: 700; }
+.price-box[data-status="at-target"] {
+  padding: var(--s2) var(--s3) 0;
+  border-left: 3px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+.price-box[data-status="at-target"] .price-total { color: var(--amber); font-weight: 800; }
+.price-detail { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s2); min-width: 0; }
+.price-box .price-detail .price-line { flex-basis: auto; }
+.price-box-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s3);
+  margin-left: calc(-1 * var(--s2));
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: none;
+  pointer-events: auto;
+}
+.price-box-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-card); }
+.prices-note { color: var(--ink-3); font-size: var(--fs-xs); margin: var(--s1) 0 0; }
 
 /* Lists (spec 2026-11-12-lists-design §5): chips on the title page, the list sheet, the membership sheet. */
 .list-chips {

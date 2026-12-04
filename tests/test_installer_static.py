@@ -265,6 +265,27 @@ def test_wish_list_settings_are_written_exported_and_documented():
         assert re.search(rf"^# .+\n{key}={re.escape(default)}$", env, re.M), key
 
 
+def test_ebay_settings_are_written_exported_and_documented():
+    # The eBay price check (prices.py): empty by default (off), added when missing and never overwritten, exported to
+    # the Flask service (the check on save) and read by ops/matinee-refresh from the conf file itself. matinee-mcp
+    # never calls eBay. The secret and the ZIP have no example value in the committed example.
+    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    mcp_export = next(l for l in _init_script().splitlines() if l.startswith("export "))
+    env = (ROOT / ".env.example").read_text(encoding="utf-8")
+    for key in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_SHIP_ZIP"):
+        assert re.search(rf'^add_setting "\$CONF" {key} "" ".+"$', HEAD, re.M), key
+        assert f" {key} " in f" {export} ", key
+        assert key not in mcp_export, key
+        assert re.search(rf"^# .+\n{key}=$", env, re.M), key
+    refresh = (ROOT / "ops" / "matinee-refresh").read_text(encoding="utf-8")
+    assert 'if [ -n "${EBAY_CLIENT_ID:-}" ]' in refresh and "ops/check_prices.py" in refresh
+
+
+def test_prices_module_is_shipped():
+    cp = next(line for line in BUILD.splitlines() if line.startswith("cp -r ")).split()
+    assert "prices.py" in cp
+
+
 def test_wishlist_module_is_shipped():
     cp = next(line for line in BUILD.splitlines() if line.startswith("cp -r ")).split()
     assert "wishlist.py" in cp

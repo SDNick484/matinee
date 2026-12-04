@@ -72,6 +72,10 @@ from youtube import FANDANGO, YOUTUBE, LinkKind  # noqa: F401
 from fandango import FANDANGO_ID_RE, fandango_id_ok, parse_fandango_link, fandango_details_url  # noqa: F401
 from export import not_loaded_csv  # noqa: F401
 from settings import HA_PLAY_WEBHOOK_URL  # noqa: F401
+from settings import EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_SHIP_ZIP  # noqa: F401
+from prices import EBAY_TOKEN_URL, EBAY_SEARCH_URL, EBAY_TOKEN_CACHE, PriceError, ebay_configured, ebay_token  # noqa: F401
+from prices import ebay_search, listing_matches, listing_offer, best_offer  # noqa: F401
+from prices import offer_out, get_offer, discard_offer, prices_status, watched_title_ids, check_want  # noqa: F401
 import play  # Play on the Family Room TV: new code, not moved out of here, so the route uses play.<name>
 
 
@@ -80,7 +84,7 @@ import play  # Play on the Family Room TV: new code, not moved out of here, so t
 # so `app.X`, `from app import X` and `import app as matinee` work as before. A write to app.X (monkeypatch in the
 # tests, `matinee.TMDB_READ_TOKEN = ...` in ops/import_titles.py) also rebinds X in each split module that holds
 # it, so moved code reads the new value as it did when it lived here. Patch app.X, not the split module.
-_SPLIT_MODULES = ("settings", "common", "db", "clients", "images", "people", "browse", "export", "wishlist", "lists", "watched_days", "youtube", "fandango", "play")
+_SPLIT_MODULES = ("settings", "common", "db", "clients", "images", "people", "browse", "export", "wishlist", "lists", "watched_days", "youtube", "fandango", "play", "prices")
 
 
 class _AppModule(types.ModuleType):
@@ -706,7 +710,7 @@ def me_public():
 def me():
     import ask
     return jsonify(editor=True, email=g.editor, tmdb=bool(TMDB_READ_TOKEN), ask=ask.enabled(),
-                   wishlist=wishlist_available())
+                   wishlist=wishlist_available(), prices=ebay_configured())
 
 
 # ============================================================================ writes
@@ -1414,7 +1418,8 @@ def load_link_list(kind: LinkKind, csv_name: str):
 @editor_required
 def api_wants():
     """Every want, newest first. GET only, so MATINEE_READ_KEY may read it (the MCP get_wishlist tool does)."""
-    return jsonify(wants=list_wants(db(), image_url, poster_file_of))
+    con = db()
+    return jsonify(wants=list_wants(con, image_url, poster_file_of), prices=prices_status(con))
 
 
 @app.post("/admin/api/wants")
@@ -1423,14 +1428,17 @@ def set_want():
     """Want a title, by `title_id` or `tmdb_id` (a title not in Matinee is created with no copies). One want per
     title: a second call replaces the format and note. 201 for a new want, 200 for a replaced one. `target_price`
     (dollars, shipping included) is kept when the key is absent and cleared by an explicit null; a format that is
-    not physical clears it, and a number with one is a 400 (spec 2026-11-27-wishlist-price-watch-design §6)."""
+    not physical clears it, and a number with one is a 400 (spec 2026-11-27-wishlist-price-watch-design §6). A new or
+    changed target, or a new physical format under a target, is checked on eBay before the answer (decision 17); the
+    stored listing goes when the target is cleared or the format changes (decision 23). A failed check is a warning
+    and never fails the save."""
     data = request.get_json(silent=True) or {}
     fmt = want_format_arg(data.get("format"))     # all validated before TMDB is asked or anything is written
     note = want_note_arg(data.get("note"))
     target = want_target_arg(data["target_price"], fmt) if "target_price" in data else KEEP_TARGET
     con = db()
     title_id = ensure_title(con, data)
-    kept = con.execute("SELECT target_cents FROM wants WHERE title_id=?", (title_id,)).fetchone()
+    kept = con.execute("SELECT wanted_format, target_cents FROM wants WHERE title_id=?", (title_id,)).fetchone()
     existed = kept is not None
     if fmt not in FORMATS["physical"]:
         target = None
@@ -1440,8 +1448,26 @@ def set_want():
                 "ON CONFLICT(title_id) DO UPDATE SET wanted_format=excluded.wanted_format, note=excluded.note, "
                 "target_cents=excluded.target_cents",
                 (title_id, fmt, note, target))
+    new_format = existed and fmt != kept["wanted_format"]
+    if target is None or new_format:
+        discard_offer(con, title_id)
     con.commit()
+    if target is not None and ebay_configured() and (new_format or not existed or target != kept["target_cents"]):
+        check_on_save(con, title_id)
     return jsonify(title_detail(title_id, True)), 200 if existed else 201
+
+
+def check_on_save(con, title_id):
+    """The check on save (decision 17): one title, now, through prices.check_want like the nightly run. Whatever
+    goes wrong is one warning (eBay's status and errorId, or an exception class) and the save stands."""
+    try:
+        check_want(con, title_id)
+    except PriceError as e:
+        con.rollback()
+        app.logger.warning("eBay price check on save (title %s) failed: %s", title_id, e.message)
+    except Exception as e:  # noqa: BLE001 — never fail a save that is already committed
+        con.rollback()
+        app.logger.warning("eBay price check on save (title %s) failed: %s", title_id, type(e).__name__)
 
 
 @app.delete("/admin/api/titles/<int:title_id>/want")

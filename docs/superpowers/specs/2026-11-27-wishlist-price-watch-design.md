@@ -106,12 +106,12 @@ price box:
 
 - **At or under target** (highlighted):
   `$13.48 with shipping · at or under your $15`
-  `"Heat 4K Ultra HD + Blu-ray Directors Definitive Edition" · Used, very good`
-  `$9.99 + $3.49 shipping · ships from Fresno, CA · View on eBay ›`
+  `"Heat 4K Ultra HD + Blu-ray Directors Definitive Edition" · Very Good`
+  `$9.99 + $3.49 shipping · ships from ZIP 937** · View on eBay ›`
 - **Above target:**
   `$17.20 with shipping · target $12`
   `"Mad Max Fury Road (4K UHD + Blu-ray, 2015) NEW Sealed" · New`
-  `$17.20, free shipping · ships from Edison, NJ · View on eBay ›`
+  `$17.20, free shipping · ships from ZIP 088** · View on eBay ›`
 - **Target set, nothing found:** `No listings found · target $12`
 - **Target set, not checked yet:** `Target $12 · not checked yet`
 - **No target (physical format):** `No target price set · Set one ›` (opens the want form)
@@ -130,7 +130,7 @@ Home Assistant receives an event (§6) and its automation builds the phone notif
 `docs/home-assistant.md` produces:
 
 > **Matinee · Heat (1995) 4K UHD is $13.48**
-> Your target is $15. Used, very good. $9.99 + $3.49 shipping, ships from Fresno, CA.
+> Your target is $15. Very Good. $9.99 + $3.49 shipping, ships from ZIP 937**.
 > "Heat 4K Ultra HD + Blu-ray Directors Definitive Edition" (tap opens the listing)
 
 ## 4. Finding the listing
@@ -141,39 +141,71 @@ A new route-free module `prices.py` (added to `_SPLIT_MODULES` and `installer/bu
 
 - `q` = the film's title plus a format keyword: 4K UHD → `4K`; Blu-ray → `Blu-ray`; 3D Blu-ray → `3D Blu-ray`;
   DVD → `DVD`; VHS → `VHS`. The year is **not** in `q`: many listings leave it out.
-- Fixed price only, US item location, US marketplace, the movies category, cheapest first, up to 100 results.
-- The buyer ZIP (`EBAY_SHIP_ZIP`, §7) is sent when set, so eBay can quote shipping.
+- `filter=buyingOptions:{FIXED_PRICE},itemLocationCountry:US`, header `X-EBAY-C-MARKETPLACE-ID: EBAY_US`,
+  `category_ids=617` (DVDs & Blu-ray Discs; `11232`, Movies & TV, for VHS), `sort=price`, `limit=100`.
+- The buyer ZIP (`EBAY_SHIP_ZIP`, §7) is sent when set, in `X-EBAY-C-ENDUSERCTX:
+  contextualLocation=country%3DUS%2Czip%3D…`, so eBay can quote shipping.
 
 **Filter, in code.** A result is a match when all of these hold:
 
-- Every word of the film's title appears in the listing title (folded with `common.fold`, punctuation ignored).
-- The listing title names the format. For 4K UHD: one of `4K`, `UHD`, `Ultra HD`.
-- The listing title has none of a short blocklist of non-disc phrases: `digital code`, `code only`, `slipcover
-  only`, `slip cover only`, `case only`, `no disc`, `no 4k`, `artwork only`, `poster`. The list is a constant
-  the builder may extend from the recorded fixture.
-- The condition is not "For parts or not working".
-- The price is in USD and a shipping cost is known (decision 18).
+- It is not a variation listing (`itemGroupType` set): those are "you pick" lots whose price is the cheapest
+  variant, 9 to 18 of the first 100 results in the recording.
+- The film's title appears as a phrase (words folded with `common.fold`, punctuation between words ignored, a
+  leading "The", "A" or "An" optional) and stands alone: it starts the listing title or follows punctuation or one
+  of a few sales words (`new`, `sealed`, `brand`, `used`, `rare`, `oop`), and it ends the title or is followed by
+  punctuation, a number, or a format or edition word (`4k`, `uhd`, `blu`, `steelbook`, `edition`, …). So "Heat"
+  matches "Heat (4K / Blu-ray + Digital) New" but not "Red Heat (1988)" or "In the Heat of the Night", and "The
+  Dark Knight" does not match "The Dark Knight Rises".
+- The listing names no year earlier than the film's (a disc can name its own later release year, never an earlier
+  one): "Heat (1986)" is not Heat (1995). Numbers inside the title phrase ("1917", "2049") do not count.
+- The listing title names the format. For 4K UHD: one of `4K`, `UHD`, `Ultra HD`, `UltraHD`.
+- The listing title has none of a short blocklist of non-disc phrases: `digital code` (but "no digital code" is a
+  disc), `code only`, `slipcover only`, `slip cover only`, `sleeve only`, `case only`, `packaging only`, `artwork
+  only`, `empty case`, `no disc`, `no discs`, `no movie`, `no 4k`, `poster`.
+- The condition is not "For parts or not working" (`conditionId` 7000).
+- The price is in USD, a shipping cost in USD is known (decision 18), and the listing link is on `www.ebay.com`.
 
 **Pick.** The match with the lowest total (item + shipping); ties go to the first returned.
 
 A different film with the same name can still match (decision 4 accepts this).
 
-### Unverified: the eBay response
+### Recorded: the eBay response (2026-12-03)
 
-eBay's documentation pages refused automated reading, so these are **from memory and must be confirmed against a
-real response before code depends on them**: the token endpoint and client-credentials flow, the `EBAY_US`
-marketplace header, category `617` for movies, whether `sort=price` exists, the names of the price, shipping
-and location fields, and whether a search result carries a city and state or only a postal code prefix and
-country. Read on the filters page and so reliable: `buyingOptions:{FIXED_PRICE}`, `conditions:{NEW|USED}`,
-`itemLocationCountry:US`, `price:[..N],priceCurrency:USD`, and the `X-EBAY-C-ENDUSERCTX:
-contextualLocation=country=US,zip=…` header.
+Recorded with Nick's production key: one token request, searches for Heat, Mad Max: Fury Road and The Dark Knight
+on 4K, one search with no results, a made-up token and made-up credentials (`tests/fixtures/ebay/`). What came
+back, and what it changed here:
 
-So PR 2 begins with Nick's key. Nick registers an eBay developer account and a **production** keyset (a sandbox
-key returns fake listings) and puts `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` and `EBAY_SHIP_ZIP` in the environment
-of the session that builds PR 2. That session records one real token response and real search responses as
-fixtures (token, secrets, ZIP and seller names removed) and corrects this section from what comes back
-(decision 25). If a search result has no city, "ships from" shows what is there (state, or the ZIP prefix)
-rather than making a second call per listing.
+- **Token.** `POST https://api.ebay.com/identity/v1/oauth2/token`, HTTP Basic with the client id and secret,
+  `grant_type=client_credentials&scope=https://api.ebay.com/oauth/api_scope`. The answer is an `access_token`
+  that lasts `expires_in` 7200 seconds, so one token serves a whole nightly run and is reused by the check on save
+  until a minute before it expires. Bad credentials answer 401 `{"error": "invalid_client"}`.
+- **Errors.** `{"errors": [{"errorId", "domain", "category", "message", "longMessage"}]}`; a bad token is 401
+  with `errorId` 1001. Matinee logs the HTTP status and `errorId`, never eBay's text.
+- **Category.** `617` is "DVDs & Blu-ray Discs" under `11232` "Movies & TV"; all 299 results were in it. VHS tapes
+  are not under `617`, so a VHS want searches `11232` (not recorded).
+- **Order.** `sort=price` exists and, with the ZIP, orders by item price **plus shipping**: all three searches came
+  back in ascending total, not ascending item price. The first page of 100 is enough.
+- **Currency filter.** `priceCurrency:USD` on its own is ignored with warnings 12002 and 12012 (it needs a `price`
+  range), so it is not sent; the currency is checked in code.
+- **Shipping.** Every one of the 299 listings had `shippingOptions[0].shippingCost` (`shippingCostType` FIXED or
+  CALCULATED, free shipping as `0.00`). With no ZIP, CALCULATED listings may lack a cost and are then left out
+  (not recorded).
+- **Location.** `itemLocation` holds only `country` and a masked `postalCode` ("201**"); there is no city or
+  state, and 3 in 100 have no postal code. "Ships from" shows "ZIP 201**", or nothing.
+- **Condition.** eBay's own words: "Brand New", "Like New", "Very Good", "Good", "Acceptable" (`conditionId` 1000,
+  2750, 4000, 5000, 6000). They are shown as given.
+- **Fields stored.** `itemId` ("v1|116542759322|0"), `title`, `itemWebUrl`, `price`, the shipping cost,
+  `condition`, the postal code prefix. A listing that is also an auction (`buyingOptions` with `AUCTION`) carries
+  its Buy It Now price in `price`.
+- **Seller and buyer location.** Each result names the seller (username, feedback) and works out
+  `distanceFromPickupLocation` and delivery dates from the buyer ZIP. None of it is read, stored, logged or
+  returned; the fixtures have it removed.
+- **The title rule.** "Every word of the title appears" picked "Red Heat (1988)" for Heat: more than 15 listings
+  for other films (Red Heat, In the Heat of the Night, The Big Heat) came before the cheapest real one. The phrase, boundary and year rules above replaced it (decision 4 still covers what
+  they miss).
+
+None of the four stop conditions below held: the key can call the Browse API, every listing had a shipping cost
+with a ZIP, results come cheapest first, and `617` is the movies category.
 
 **Stop and report, do not improvise,** if the real response changes the design rather than a field name: the
 key cannot call the Browse API; most fixed-price listings come back with no shipping cost even with a ZIP
@@ -204,7 +236,9 @@ notified. A POST that fails is not recorded either, so the next check tries agai
 - **v16 (PR 2):** table `want_offers`, one row per watched want, keyed by `title_id` and deleted with the want:
   the listing's eBay item id, listing title, URL, item cents, shipping cents, total cents, condition text,
   ships-from text and `checked_at`. A check that finds nothing keeps the row with empty listing fields, so
-  `checked_at` survives. Its columns are settled from the recorded response (§4).
+  `checked_at` survives. Columns, settled from the recorded response (§4): `item_id`, `listing_title`, `url`,
+  `item_cents`, `shipping_cents`, `total_cents`, `condition`, `ships_from` ("ZIP 937**"), `checked_at`. No seller
+  column: nothing about the seller is stored.
 - **v17 (PR 3):** table `want_notified`, one row per want and eBay item id with the lowest total notified,
   deleted with the want.
 
@@ -237,7 +271,7 @@ POSTed to `HA_PRICE_WEBHOOK_URL` with the same care as `post_ha_event` (host onl
 ```json
 {"event": "matinee_price_drop", "title": "Heat", "year": 1995, "title_id": 412, "wanted_format": "4K UHD",
  "target_price": 15.00, "total_price": 13.48, "item_price": 9.99, "shipping_price": 3.49,
- "condition": "Used, very good", "ships_from": "Fresno, CA",
+ "condition": "Very Good", "ships_from": "ZIP 937**",
  "listing_title": "Heat 4K Ultra HD + Blu-ray Directors Definitive Edition",
  "url": "https://www.ebay.com/itm/…"}
 ```
@@ -259,7 +293,7 @@ init-script `export` line (rule 7). They are not exported to `matinee-mcp`.
 |---|---|---|
 | `EBAY_CLIENT_ID` | empty | eBay developer App ID. Empty = price watching off everywhere |
 | `EBAY_CLIENT_SECRET` | empty | A **secret**. Never logged |
-| `EBAY_SHIP_ZIP` | empty | Buyer ZIP for shipping quotes. Personal: never logged, never in an API response. Docs use `95008` |
+| `EBAY_SHIP_ZIP` | empty | Buyer ZIP for shipping quotes. Personal: never logged, never in an API response. Docs use `10001` |
 | `HA_PRICE_WEBHOOK_URL` | empty | A **secret** (the webhook id). Empty = no notifications |
 
 `ops/matinee-refresh` reads `/etc/conf.d/matinee` itself, so the nightly job gets them from there.
