@@ -1224,7 +1224,15 @@ class MatineeClient:
         return [{"id": w.get("title_id"), "title": w.get("title"), "year": w.get("year"),
                  "wanted_format": w.get("wanted_format"), "owned_formats": w.get("owned_formats") or [],
                  "note": w.get("note"), "pushed_to": w.get("pushed_to") or [],
-                 "target_price": w.get("target_price")} for w in wants]
+                 "target_price": w.get("target_price"), "offer": self._offer(w.get("offer"))} for w in wants]
+
+    # The eBay listing fields of a want's offer (public listing details only); anything else the API carries stays.
+    OFFER_KEYS = ("found", "listing_title", "url", "item_price", "shipping_price", "total_price", "condition",
+                  "ships_from", "checked_at", "meets_target")
+
+    @classmethod
+    def _offer(cls, offer):
+        return {k: offer.get(k) for k in cls.OFFER_KEYS} if isinstance(offer, dict) else None
 
     def want_movie(
         self,
@@ -1572,8 +1580,10 @@ def add_movie(
 def get_wishlist() -> List[Dict[str, Any]]:
     """List the movies the family wants to buy (the wish list), newest first: title, year, the format wanted
     (null = any copy), the formats already owned, a note, the names of whose Wish Lists app list it was
-    pushed to, and the target price in dollars with shipping included (null = no target set). Needs a Matinee key;
-    a want is private to the family."""
+    pushed to, and the target price in dollars with shipping included (null = no target set). `offer` is the
+    cheapest matching eBay listing from the last price check (null = not checked yet; found false = nothing
+    matched): its title, link, price, shipping, total, condition, where it ships from, when it was checked, and
+    meets_target. Needs a Matinee key; a want is private to the family."""
     return _default_client.get_wishlist()
 
 

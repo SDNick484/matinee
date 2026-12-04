@@ -1395,6 +1395,13 @@ WANTS = {"wants": [
     {"title_id": 14, "tmdb_id": 129, "title": "Spirited Away", "year": 2001, "poster_url": None,
      "wanted_format": None, "note": None, "owned_formats": [], "pushed_to": [], "created_at": "2026-11-01 10:00:00",
      "target_price": None}]}
+# v16: the eBay listing from the last price check, and when prices were checked
+WANTS["wants"][0]["offer"] = {"found": True, "listing_title": "The Dark Knight (Ultra HD, Blu-ray, 2008) 4K UHD Art Work Got Wet",
+                              "url": "https://www.ebay.com/itm/287721504756", "item_price": 9.99, "shipping_price": 4.99,
+                              "total_price": 14.98, "condition": "Good", "ships_from": "ZIP 333**",
+                              "checked_at": "2026-12-03T04:10:00Z", "meets_target": True}
+WANTS["wants"][1]["offer"] = None
+WANTS["prices"] = {"configured": True, "checked_at": "2026-12-03T04:10:00Z"}
 
 
 def test_get_wishlist_reads_the_keyed_admin_api(monkeypatch):
@@ -1405,11 +1412,19 @@ def test_get_wishlist_reads_the_keyed_admin_api(monkeypatch):
     assert seen == [("GET", "/admin/api/wants")]
     assert out[0] == {"id": 12, "title": "The Dark Knight", "year": 2008, "wanted_format": "4K UHD",
                       "owned_formats": ["Digital HD"], "note": "steelbook if they have it", "pushed_to": ["Lauren"],
-                      "target_price": 15.0}
+                      "target_price": 15.0, "offer": WANTS["wants"][0]["offer"]}
     assert out[1]["wanted_format"] is None and out[1]["pushed_to"] == []   # "any format" stays null
-    assert out[1]["target_price"] is None                                  # not watched stays null
+    assert out[1]["target_price"] is None and out[1]["offer"] is None      # not watched stays null
     assert set(out[0]) == {"id", "title", "year", "wanted_format", "owned_formats", "note", "pushed_to",
-                           "target_price"}
+                           "target_price", "offer"}
+
+
+def test_get_wishlist_passes_only_the_listing_fields_of_an_offer(monkeypatch):
+    client = mcp_server.MatineeClient(api_url="http://fake-host", api_key="rk", db_path="")
+    extra = {"wants": [dict(WANTS["wants"][0], offer=dict(WANTS["wants"][0]["offer"], seller="someone", item_id="v1|1|0"))]}
+    monkeypatch.setattr(client, "_api_request", lambda m, p, d=None: extra)
+    offer = client.get_wishlist()[0]["offer"]
+    assert offer == WANTS["wants"][0]["offer"]                             # a field the API might add is not passed on
 
 
 def test_get_wishlist_needs_a_key_and_never_reads_sqlite(test_env, monkeypatch):
