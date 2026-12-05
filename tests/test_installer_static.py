@@ -13,6 +13,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 HEAD = (ROOT / "installer" / "setup-head.sh").read_text(encoding="utf-8")
 BUILD = (ROOT / "installer" / "build.sh").read_text(encoding="utf-8")
+# The matinee service's init script is a tracked file (the installer and ha-deploy both install it); matinee-mcp's
+# is still written by the installer.
+INITD = (ROOT / "deploy" / "matinee.initd").read_text(encoding="utf-8")
 
 
 def _init_script():
@@ -32,7 +35,8 @@ def test_head_is_valid_sh():
 def test_init_script_contents():
     s = _init_script()
     for needle in ('name="matinee-mcp"', "need net matinee", 'command_user="matinee-mcp:matinee-mcp"',
-                   "/opt/matinee-mcp/venv/bin/python", "/opt/matinee/mcp_http.py",
+                   "/opt/matinee-mcp/venv/bin/python", 'command_args="${matinee_dir}/mcp_http.py"',
+                   'directory="${matinee_dir}"',
                    "supervise-daemon", "/var/log/matinee-mcp.log"):
         assert needle in s, needle
     export = next(l for l in s.splitlines() if l.startswith("export "))
@@ -43,6 +47,50 @@ def test_init_script_contents():
     # the keys are exported by the per-mode case below, never unconditionally
     assert "MATINEE_API_KEY" not in export and "MATINEE_READ_KEY" not in export
 
+
+
+def _layout_block(script):
+    """The lines of an init script that pick the code directory, with /opt/matinee swapped for a test folder."""
+    m = re.search(r"^if \[ -e /opt/matinee/current \]; then\n.*?^fi$", script, re.S | re.M)
+    assert m, "the init script does not look for /opt/matinee/current"
+    return m.group(0)
+
+
+@pytest.mark.parametrize("which", ["matinee", "matinee-mcp"])
+def test_init_scripts_run_the_current_release_when_there_is_one(tmp_path, which):
+    # After a plain install the code is /opt/matinee; under ha-deploy's release mode it is the release that
+    # /opt/matinee/current points at, and the old files in /opt/matinee are later removed.
+    script = INITD if which == "matinee" else _init_script()
+    block = _layout_block(script).replace("/opt/matinee", str(tmp_path))
+    tail = {"matinee": next(l for l in script.splitlines() if l.startswith("command_args=")),
+            "matinee-mcp": 'command_args="${matinee_dir}/mcp_http.py"\ndirectory="${matinee_dir}"'}[which]
+    sh = f'PORT=8771\n{block}\n{tail}\necho "$command_args|${{directory:-}}"\n'
+    plain = subprocess.run(["sh", "-c", sh], capture_output=True, text=True, check=True).stdout.strip()
+    (tmp_path / "releases" / "abc").mkdir(parents=True)
+    (tmp_path / "current").symlink_to("releases/abc")
+    release = subprocess.run(["sh", "-c", sh], capture_output=True, text=True, check=True).stdout.strip()
+    if which == "matinee":
+        assert f"--chdir {tmp_path} " in plain and f"--chdir {tmp_path}/current " in release
+    else:
+        assert plain == f"{tmp_path}/mcp_http.py|{tmp_path}"
+        assert release == f"{tmp_path}/current/mcp_http.py|{tmp_path}/current"
+
+
+def test_mcp_init_script_stamps_its_commit_file_from_the_release_it_starts():
+    # Under release mode no installer run copies COMMIT beside the matinee-mcp venv, so its init script does at
+    # each start; after a plain install (no current) the installer's copy is left alone.
+    s = _init_script()
+    pre = s[s.index("start_pre() {"):]
+    assert "if [ -e /opt/matinee/current ] && [ -f /opt/matinee/current/COMMIT ]; then" in pre
+    assert "cp /opt/matinee/current/COMMIT /opt/matinee-mcp/COMMIT || true" in pre
+    assert "checkpath -f -m 0640 -o matinee-mcp:matinee-mcp /var/log/matinee-mcp.log" in pre
+
+
+def test_the_installer_installs_the_tracked_init_script():
+    assert "cat > /etc/init.d/matinee <<" not in HEAD
+    assert '[ "$RELEASE" = 1 ] || install -m 755 "$APP_DIR/deploy/matinee.initd" /etc/init.d/matinee' in HEAD
+    assert 'cp deploy/matinee.initd "$STAGE/matinee/deploy/"' in BUILD
+    assert INITD.startswith("#!/sbin/openrc-run\n")
 
 
 @pytest.mark.parametrize("key,value", [
@@ -72,9 +120,10 @@ def test_pip_step_is_guarded():
 
 def test_service_start_only_when_configured():
     lines = HEAD.splitlines()
-    idx = [i for i, l in enumerate(lines) if l.strip().startswith("rc-service matinee-mcp start")]
-    assert len(idx) == 1
-    cond = next(lines[j] for j in range(idx[0], -1, -1) if lines[j].lstrip().startswith("if "))
+    idx = [i for i, l in enumerate(lines) if "rc-service matinee-mcp start || true" in l]
+    assert len(idx) == 1 and "rc-service matinee-mcp restart || true" in lines[idx[0]]   # restart: an adopted host
+    # the enclosing condition (the line itself is an if/else that only picks start or restart)
+    cond = next(lines[j] for j in range(idx[0] - 1, -1, -1) if lines[j].lstrip().startswith("if "))
     for key in ("CF_ACCESS_AUD", "MCP_PUBLIC_HOSTS", '"$(mcp_key_name)"'):
         assert key in cond, key
     assert "MATINEE_API_KEY" not in cond  # a read-only service starts without the write key
@@ -87,7 +136,7 @@ def test_health_check_and_uninstall():
 
 
 def test_restore_test_is_installed_weekly_and_removed_on_uninstall():
-    assert 'install -m 755 "$APP_DIR/ops/matinee-restore-test" /etc/periodic/weekly/matinee-restore-test' in HEAD
+    assert 'install -m 755 "$PAYLOAD/ops/matinee-restore-test" /etc/periodic/weekly/matinee-restore-test' in HEAD
     assert "mkdir -p /etc/periodic/daily /etc/periodic/weekly" in HEAD
     block = HEAD[HEAD.index('"--uninstall"'):HEAD.index("exit 0")]
     assert "/etc/periodic/weekly/matinee-restore-test" in block
@@ -233,7 +282,7 @@ def test_mcp_setup_states_what_the_read_key_adds_to_reads():
 
 def test_lan_hosts_setting_is_written_and_exported():
     assert re.search(r'^add_setting "\$CONF" LAN_HOSTS "" ".+"$', HEAD, re.M)
-    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    export = next(l for l in INITD.splitlines() if l.startswith("export PORT "))
     assert " LAN_EDIT LAN_HOSTS " in f" {export} "
     assert re.search(r"^# .+\nLAN_HOSTS=$", (ROOT / ".env.example").read_text(encoding="utf-8"), re.M)
 
@@ -242,7 +291,7 @@ def test_ha_webhook_url_is_written_exported_and_documented():
     # The URL is a secret (the webhook id is the only credential): empty by default, added when missing and never
     # overwritten, exported to the Flask service only. The matinee-mcp service never posts to Home Assistant.
     assert re.search(r'^add_setting "\$CONF" HA_WEBHOOK_URL "" ".+"$', HEAD, re.M)
-    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    export = next(l for l in INITD.splitlines() if l.startswith("export PORT "))
     assert " HA_WEBHOOK_URL " in f" {export} "
     mcp_export = next(l for l in _init_script().splitlines() if l.startswith("export "))
     assert "HA_WEBHOOK_URL" not in mcp_export
@@ -254,7 +303,7 @@ def test_ha_webhook_url_is_written_exported_and_documented():
 def test_wish_list_settings_are_written_exported_and_documented():
     # Two settings for the family Wish Lists app: written when missing, never overwritten, exported to the Flask
     # service only (matinee-mcp never talks to it), and shown in .env.example with a comment above each.
-    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    export = next(l for l in INITD.splitlines() if l.startswith("export PORT "))
     mcp_export = next(l for l in _init_script().splitlines() if l.startswith("export "))
     env = (ROOT / ".env.example").read_text(encoding="utf-8")
     for key, default in (("WISHLIST_URL", "http://127.0.0.1:8766"),
@@ -269,7 +318,7 @@ def test_ebay_settings_are_written_exported_and_documented():
     # The eBay price check (prices.py): empty by default (off), added when missing and never overwritten, exported to
     # the Flask service (the check on save) and read by ops/matinee-refresh from the conf file itself. matinee-mcp
     # never calls eBay. The secret and the ZIP have no example value in the committed example.
-    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    export = next(l for l in INITD.splitlines() if l.startswith("export PORT "))
     mcp_export = next(l for l in _init_script().splitlines() if l.startswith("export "))
     env = (ROOT / ".env.example").read_text(encoding="utf-8")
     for key in ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_SHIP_ZIP"):
@@ -287,7 +336,7 @@ def test_ha_price_webhook_url_is_written_exported_and_documented():
     # exported to the Flask service (the check on save) and read by ops/matinee-refresh from the conf file itself.
     # matinee-mcp never posts to Home Assistant.
     assert re.search(r'^add_setting "\$CONF" HA_PRICE_WEBHOOK_URL "" ".+"$', HEAD, re.M)
-    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    export = next(l for l in INITD.splitlines() if l.startswith("export PORT "))
     assert " HA_PRICE_WEBHOOK_URL " in f" {export} "
     mcp_export = next(l for l in _init_script().splitlines() if l.startswith("export "))
     assert "HA_PRICE_WEBHOOK_URL" not in mcp_export
@@ -334,7 +383,7 @@ def test_read_key_is_generated_only_when_absent(tmp_path):
 
 
 def test_matinee_service_gets_both_keys():
-    export = next(l for l in HEAD.splitlines() if l.startswith("export PORT "))
+    export = next(l for l in INITD.splitlines() if l.startswith("export PORT "))
     assert " MATINEE_API_KEY " in f" {export} " and " MATINEE_READ_KEY " in f" {export} "
 
 
@@ -644,7 +693,7 @@ def test_backup_runs_before_anything_is_stopped():
     backup = _first(lambda l: 'matinee-backup" pre-upgrade' in l and not l.lstrip().startswith("#"))
     # the stops of the install flow (the uninstall block and the rollback function stop services too, but the
     # first is a different run and the second only exists after GUARD=1)
-    stops = [i for i, l in enumerate(_lines()) if l.startswith("[ -x /etc/init.d/matinee") and " stop " in l]
+    stops = [i for i, l in enumerate(_lines()) if l.lstrip().startswith("[ -x /etc/init.d/matinee") and " stop " in l]
     assert len(stops) == 2 and backup < min(stops)
     # the NEW script from the unpacked payload, never the copy already on the host (an old one ignores the label)
     assert 'sh "$APP_DIR.new/ops/matinee-backup" pre-upgrade' in HEAD
@@ -654,28 +703,31 @@ def test_backup_runs_before_anything_is_stopped():
 
 
 def test_slow_work_happens_before_the_stop():
-    unpack = _first(lambda l: l.startswith('echo "==> Unpacking app"'))
+    unpack = _first(lambda l: l.lstrip().startswith('echo "==> Unpacking app"'))
     pip = _first(lambda l: re.search(r'pip"? install', l) and not l.lstrip().startswith("#"))
-    stop = _first(lambda l: l.startswith("GUARD=1"))
+    stop = _first(lambda l: l.lstrip().startswith("GUARD=1"))
     assert unpack < pip < stop
-    assert '--upgrade' in _lines()[pip] and '-r "$APP_DIR.new/requirements-mcp.txt"' in _lines()[pip]
+    assert '--upgrade' in _lines()[pip] and '-r "$MCP_REQS"' in _lines()[pip]
+    # from the NEW payload on a plain install; under release mode from the release matinee-mcp runs
+    assert '  MCP_REQS="$APP_DIR.new/requirements-mcp.txt"' in _lines()
+    assert _first(lambda l: l.lstrip().startswith("MCP_REQS=")) < pip
 
 
 def test_a_trap_rolls_back_after_the_stop():
     assert re.search(r"^trap on_exit EXIT$", HEAD, re.M)
     assert re.search(r"^trap 'exit 1' INT TERM HUP$", HEAD, re.M)
-    guard_on = _first(lambda l: l.startswith("GUARD=1"))
+    guard_on = _first(lambda l: l.lstrip().startswith("GUARD=1"))
     guard_off = _first(lambda l: l.startswith("GUARD=0") and not l.startswith("GUARD=0 "))
     health = _first(lambda l: "/healthz" in l and l.lstrip().startswith("until wget"))
     assert guard_on < health < guard_off
-    stop = _first(lambda l: "rc-service matinee stop" in l and "|| true" in l and l.startswith("[ -x"))
+    stop = _first(lambda l: "rc-service matinee stop" in l and "|| true" in l and l.lstrip().startswith("[ -x"))
     assert guard_on < stop
     assert "put" in HEAD and "mv \"$APP_DIR.old\" \"$APP_DIR\"" in HEAD
 
 
 def test_previous_directory_is_kept_after_the_swap():
     lines = _lines()
-    swap = _first(lambda l: l.startswith('mv "$APP_DIR.new" "$APP_DIR"'))
+    swap = _first(lambda l: l.lstrip().startswith('mv "$APP_DIR.new" "$APP_DIR"'))
     assert not [l for l in lines[swap:] if re.search(r"\brm\b", l) and "$APP_DIR.old" in l], \
         "the previous app directory must stay until the next upgrade"
     assert 'mv "$APP_DIR" "$APP_DIR.old"' in HEAD
@@ -695,9 +747,9 @@ def test_conf_is_created_private_from_its_first_byte(tmp_path):
 
 
 def test_service_log_is_640():
-    assert "checkpath -f -m 0640 -o matinee:matinee /var/log/matinee.log" in HEAD
+    assert "checkpath -f -m 0640 -o matinee:matinee /var/log/matinee.log" in INITD
     assert "chmod 640 /var/log/matinee.log" in HEAD
-    assert HEAD.index("chmod 640 /var/log/matinee.log") < HEAD.index("\nrc-service matinee start\n")
+    assert HEAD.index("chmod 640 /var/log/matinee.log") < HEAD.index("\n  rc-service matinee start\n")
 
 
 def test_first_backup_is_not_taken_after_an_upgrade():
@@ -801,6 +853,8 @@ class Sandbox:
             (d / "ops" / name).write_text(backup if name == "matinee-backup" else "#!/bin/sh\n")
             (d / "ops" / name).chmod(0o755)
         (d / "requirements-mcp.txt").write_text("mcp\n")
+        (d / "deploy").mkdir()
+        (d / "deploy" / "matinee.initd").write_text("#!/sbin/openrc-run\n# " + mark + "\n")
         (d / "MARK").write_text(mark)
         if commit is not None:
             (d / "COMMIT").write_text(commit, encoding="utf-8")
@@ -1009,6 +1063,8 @@ def _build_checkout(tmp_path):
     (tree / "installer").mkdir(parents=True)
     (tree / "installer" / "build.sh").write_text(BUILD, encoding="utf-8")
     (tree / "installer" / "setup-head.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (tree / "deploy").mkdir()
+    (tree / "deploy" / "matinee.initd").write_text("#!/sbin/openrc-run\n", encoding="utf-8")
     names = re.search(r'^cp -r (.*) "\$STAGE/matinee/"$', BUILD, re.M).group(1).split()
     for n in names:
         if n in ("ops", "static", "tests"):
@@ -1041,14 +1097,16 @@ def _payload_file(tree, name):
 
 def test_build_writes_the_commit_file_into_the_payload(tmp_path):
     tree, _ = _build_checkout(tmp_path)
-    head = subprocess.run(["git", "-C", str(tree), "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+    head = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], capture_output=True, text=True,
                           check=True).stdout.strip()
     date = subprocess.run(["git", "-C", str(tree), "log", "-1", "--format=%cs"], capture_output=True, text=True,
                           check=True).stdout.strip()
     r = _build(tree)
     lines = _payload_file(tree, "COMMIT").splitlines()
     assert lines == [head, "", date], lines       # no remote: an empty repo line, no dirty line
-    assert re.fullmatch(r"[0-9a-f]{7,40}", lines[0]) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)
+    # the full SHA, which is what /healthz reports and what ha-deploy writes on line 1 of a release's COMMIT
+    assert re.fullmatch(r"[0-9a-f]{40}", lines[0]) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)
+    assert _payload_file(tree, "deploy/matinee.initd") == "#!/sbin/openrc-run\n"
     assert "uncommitted" not in r.stdout + r.stderr
 
 
@@ -1068,7 +1126,7 @@ def test_build_from_a_dirty_tree_warns_and_marks_the_commit(tmp_path):
     r = _build(tree)
     assert "uncommitted" in r.stdout + r.stderr
     lines = _payload_file(tree, "COMMIT").splitlines()
-    assert lines[3] == "dirty" and re.fullmatch(r"[0-9a-f]{7,40}", lines[0])
+    assert lines[3] == "dirty" and re.fullmatch(r"[0-9a-f]{40}", lines[0])
 
 
 def test_build_outside_git_ships_no_commit_file(tmp_path):
@@ -1080,8 +1138,8 @@ def test_build_outside_git_ships_no_commit_file(tmp_path):
 
 
 # ------------------------------------------------------------------ commit stamp in the installer
-OLD_COMMIT = "aaaaaaa\nSDNick484/matinee\n2026-11-20\n"
-NEW_COMMIT = "bbbbbbb\nSDNick484/matinee\n2026-11-27\n"
+OLD_COMMIT = "aaaaaaa\nSDNick484/matinee\n2026-11-20\n"                # what a build before release mode wrote
+NEW_COMMIT = "bbbbbbb" + "1" * 33 + "\nSDNick484/matinee\n2026-11-27\n"  # the full SHA; the upgrade line shows seven
 
 
 def test_sandbox_upgrade_names_the_commit_it_replaces_and_the_one_it_installs(tmp_path):
@@ -1141,9 +1199,77 @@ def test_the_app_can_start_beside_its_root_only_config():
     init script must export the settings and say that it did (MATINEE_CONF_EXPORTED), or settings.py refuses to
     start. It must also send what gunicorn prints before its own log opens to the log, so such a refusal is seen."""
     head = (ROOT / "installer" / "setup-head.sh").read_text(encoding="utf-8")
-    init = head.split("cat > /etc/init.d/matinee <<'EOF'", 1)[1].split("\nEOF\n", 1)[0]
+    init = INITD
     assert 'chmod 600 "$CONF"; chown root:root "$CONF"' in head
     assert 'command_user="matinee"' in init
     assert "\nMATINEE_CONF_EXPORTED=1\n" in init
     assert re.search(r"^export PORT .*\bMATINEE_CONF_EXPORTED\b", init, re.M)
     assert 'error_log="/var/log/matinee.log"' in init
+
+
+# ------------------------------------------------------------------ on a host ha-deploy deploys to
+def _adopt(sb, sha="c" * 40):
+    """Turn the sandbox's plain install into what ha-deploy's adopt leaves: releases/<sha> and a current link."""
+    rel = sb.path(f"/opt/matinee/releases/{sha}")
+    (rel / "ops").mkdir(parents=True)
+    (rel / "MARK").write_text("RELEASE")
+    (rel / "COMMIT").write_text(f"{sha}\nSDNick484/matinee\n", encoding="utf-8")
+    (rel / "requirements-mcp.txt").write_text("mcp-from-the-release\n")
+    sb.path("/opt/matinee/current").symlink_to(f"releases/{sha}")
+    sb.path("/etc/init.d/matinee").write_text("#!/sbin/openrc-run\n# from the release\n")
+    return rel
+
+
+def _tree(root):
+    return sorted((str(p.relative_to(root)), p.is_symlink(), p.read_bytes() if p.is_file() else None)
+                  for p in root.rglob("*"))
+
+
+def test_sandbox_on_an_adopted_host_the_installer_leaves_the_app_and_its_service_alone(tmp_path):
+    sb = Sandbox(tmp_path)
+    sb.install_old("OLD")
+    _adopt(sb)
+    sb.path("/etc/conf.d/matinee").write_text(
+        sb.path("/etc/conf.d/matinee").read_text() + "LAN_EDIT=0\n# mine\n"
+        "CF_ACCESS_AUD=aud\nMCP_PUBLIC_HOSTS=mcp.example.com\nMATINEE_READ_KEY=k\n")
+    before = _tree(sb.path("/opt/matinee"))
+    r = sb.run(sb.app("NEW", commit=NEW_COMMIT))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "deployed by ha-deploy" in r.stdout
+    # nothing unpacked, swapped, or kept aside; the release and the link are as they were
+    assert _tree(sb.path("/opt/matinee")) == before
+    for gone in ("/opt/matinee.new", "/opt/matinee.old", "/opt/matinee.failed"):
+        assert not sb.path(gone).exists(), gone
+    # the service is not stopped, started, or restarted, and its init script stays the release's
+    calls = sb.calls()
+    assert not [c for c in calls if re.fullmatch(r"rc-service matinee (stop|start|restart)", c)], calls
+    assert sb.up("matinee") and sb.up("matinee-mcp")
+    # matinee-mcp is still the installer's: it is restarted onto the init script and venv this run wrote
+    assert "rc-service matinee-mcp restart" in calls and "rc-service matinee-mcp stop" not in calls
+    assert sb.path("/etc/init.d/matinee").read_text() == "#!/sbin/openrc-run\n# from the release\n"
+    # no pre-upgrade copy and no extra nightly copy: nothing was upgraded
+    assert not [c for c in calls if c.startswith("backup")], calls
+    # settings: the missing ones are added, an edited one and a comment are kept
+    conf = sb.path("/etc/conf.d/matinee").read_text()
+    assert "LAN_EDIT=0\n# mine\n" in conf and conf.count("LAN_EDIT=") == 1 and "MCP_HTTP_PORT=8719" in conf
+    # the root cron jobs come from the payload, and matinee-mcp's init script is the installer's
+    for job in ("daily/matinee-backup", "daily/matinee-refresh", "weekly/matinee-restore-test"):
+        assert sb.path(f"/etc/periodic/{job}").is_file(), job
+    assert 'name="matinee-mcp"' in sb.path("/etc/init.d/matinee-mcp").read_text()
+    # its venv follows the release it runs, not the installer's payload
+    pip = [c for c in calls if c.startswith("pip install")]
+    assert pip and pip[0].endswith("/opt/matinee/current/requirements-mcp.txt"), calls
+    # its COMMIT is stamped by its init script at start, not by this run
+    assert not sb.path("/opt/matinee-mcp/COMMIT").exists()
+
+
+def test_sandbox_a_plain_install_gets_the_tracked_init_script_and_a_755_app_directory(tmp_path):
+    sb = Sandbox(tmp_path)
+    sb.path("/opt/matinee-mcp/venv/bin").mkdir(parents=True)
+    r = sb.run(sb.app("NEW", commit=NEW_COMMIT))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "deployed by ha-deploy" not in r.stdout
+    assert sb.path("/etc/init.d/matinee").read_text() == "#!/sbin/openrc-run\n# NEW\n"
+    assert oct(sb.path("/etc/init.d/matinee").stat().st_mode & 0o777) == "0o755"
+    assert oct(sb.path("/opt/matinee").stat().st_mode & 0o777) == "0o755"
+    assert 'chown -R root:root "$APP_DIR.new"' in HEAD

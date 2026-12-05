@@ -89,6 +89,29 @@ rc-service matinee restart; rc-service matinee-mcp restart
 The `matinee-mcp` venv is refreshed in place (`pip install --upgrade`), so a rollback restores the previous app code
 but not the previous MCP libraries.
 
+### Continuous deployment (ha-deploy)
+
+The installer is how Matinee gets onto a host. After that, [ha-deploy](https://github.com/SDNick484/ha-deploy)'s
+release mode can deploy every green merge to `main` by itself: `deploy/app.toml` is the manifest it reads,
+`deploy/build.sh` builds a release without root, and `deploy/matinee.initd` is the init script. A release lives in
+`/opt/matinee/releases/<commit>`, `/opt/matinee/current` points at the running one, and the deployer snapshots
+`/var/lib/matinee` (without `images/`) before each deploy, checks `/healthz` for the commit it deployed, and puts
+the previous release and the snapshot back if the new one does not answer.
+
+- Once `/opt/matinee/current` exists the installer no longer upgrades the app: a re-run leaves `/opt/matinee`,
+  `/etc/init.d/matinee`, and the running service alone, and only adds missing settings, the three root cron jobs
+  (backup, refresh, and restore test), log rotation, and the `matinee-mcp` service. The upgrade and rollback
+  steps above are for a host without ha-deploy.
+- The init scripts and `ops/matinee-refresh` run the code in `/opt/matinee/current` when it exists, and in
+  `/opt/matinee` otherwise.
+- `matinee-mcp` is not deployed by ha-deploy: the installer builds its venv and writes its init script. It runs
+  `mcp_http.py` from the current release, and because it needs `matinee`, OpenRC restarts it with the app on every
+  deploy. A deploy does not refresh its venv (re-run the installer when `requirements-mcp.txt` changes), and
+  after a deploy that was rolled back it can be stopped or still running the failed release: run
+  `rc-service matinee-mcp restart`.
+- `deploy/rehearse.sh` runs all of it with the real deployer in an Alpine container (the CI `release` job):
+  `docker run --rm -v "$PWD:/src:ro" alpine:3.24 sh /src/deploy/rehearse.sh`.
+
 To uninstall while keeping data and backups (it removes the app, services, the `matinee` and `matinee-mcp` users, the
 log-rotation file and the health-check entries the installer added):
 ```bash
@@ -243,7 +266,7 @@ the site's data in the browser's settings.
 - **Weekly Restore Test**: `ops/matinee-restore-test` in `/etc/periodic/weekly` unpacks the newest backup into a temp file, runs `PRAGMA integrity_check`, counts titles and copies, and logs the result to `/var/log/ops.log`. A missing, stale, corrupt or empty backup also calls `ops-notify`. How to restore for real: [docs/restore.md](docs/restore.md).
 - **TMDB Refresh**: the nightly `ops/matinee-refresh` also runs `ops/refresh_titles.py`, which re-fetches up to 25 titles a night whose cached TMDB data is over 180 days old (oldest first). Uploaded covers and certification overrides are kept; a TMDB 404 or 429 changes nothing and ends cleanly.
 - **Log Rotation**: if `logrotate` is already installed and no config names them, the installer adds `/etc/logrotate.d/matinee` for `/var/log/matinee.log` and `/var/log/matinee-mcp.log` (weekly, keep 8, `copytruncate`). It is never installed as a dependency.
-- **Health Check Endpoint**: `/healthz` returns `{"ok": true, "titles": N, "copies": N, "commit": "<short hash>"}`; `commit` is `null` outside a build from git. It is public: a commit hash of the public repository, nothing else. The About page shows it to editors.
+- **Health Check Endpoint**: `/healthz` returns `{"ok": true, "titles": N, "copies": N, "commit": "<full 40 character SHA>"}`, with no login. `commit` is line 1 of the `COMMIT` file beside `app.py` (written by the installer's build, or by ha-deploy into each release), read on every request; it is `null` outside a build from git. It is public: a commit hash of the public repository, nothing else. The About page shows its first seven characters to editors.
 - Can be monitored by any periodic ops health monitor.
 
 ---
@@ -254,7 +277,7 @@ Take the collection out as a spreadsheet: one row per owned copy, so *The Dark K
 
 - **In the app**: filter the grid (Format, Service, a Location, or Medium set to Disc or Streaming), then tap **Export these** and choose **One row per copy** or **One row per title**; the download is exactly that view (for example the 4K UHD discs, or Family Room › Media Cabinet › Shelf 2), as `matinee-YYYY-MM-DD.csv` or `matinee-YYYY-MM-DD-titles.csv`. The control is for editors and appears only while one of those filters is on. The export cannot filter by search, genre, watched state, rating, the Quality menu or unredeemed codes, so when one of those is also on, a line under the control says it is ignored. On `https://movies.example.com/admin#/stats`, **Export CSV** still downloads everything, one row per copy, and **One row per title** sits beside it.
 - **From a script**: `GET /admin/api/export.csv`. It needs an editor session, `MATINEE_API_KEY` or `MATINEE_READ_KEY` (a read-only key may use it, since it only reads); anonymous requests get 401. Four optional filters apply to the copy and combine with AND: `kind` (`physical` or `digital`), `format` (one of `4K UHD`, `Blu-ray`, `3D Blu-ray`, `DVD`, `VHS`, `Digital 4K`, `Digital HD`, `Digital SD`), `service` (for example `Movies Anywhere`) and `location` (an id or a path such as `Family Room › Media Cabinet`, which includes the locations below it). A value that is not one of those is a 400 that lists the valid ones. `shape=copy` (the default, and the same bytes as before) is a row per copy; `shape=title` is a row per title with the columns `title, year, tmdb_id, imdb_id, certification, runtime, copies, formats, services, locations, where, user_rating, watch_count, last_watched, added_on` and a file name ending `-titles.csv`. `formats`, `services` and `locations` are the distinct values joined with `; `, and `where` has one `format @ place` entry per copy, so *The Dark Knight* reads `4K UHD Steelbook @ Family Room › Media Cabinet › Shelf 1; Digital HD @ Movies Anywhere` (a physical copy with no shelf says `Unassigned shelf`, a digital one with no service says `Digital`). The title shape leaves out the per-copy `edition`, `code_status`, `purchased_on` and `price`, and with a filter on, a title row summarizes only the copies that match it: `service=Movies Anywhere` gives *The Dark Knight* `copies` 1 and `where` `Digital HD @ Movies Anywhere`, and `added_on` is the earliest matching copy's date. For example, one row per title for every disc in the Media Cabinet: `curl -H "Authorization: Bearer $MATINEE_READ_KEY" -o cabinet.csv 'https://movies.example.com/admin/api/export.csv?shape=title&kind=physical&location=Family%20Room%20%E2%80%BA%20Media%20Cabinet'`. The same filters, plus `limit` (1 to 1000) and `offset`, return JSON from `GET /api/copies` (public, like `/api/titles`) and `GET /admin/api/copies`; only the editor route adds `code_status`, `purchased_on` and `price_cents`.
-- **From cron**: `python3 /opt/matinee/ops/export_csv.py -o /var/backups/matinee/` writes the same dated file there (atomically, mode 0600, reading the database read-only); with no `-o` it prints to stdout. It takes the same filters and shape as options: `--shape title`, `--kind`, `--format`, `--service` and `--location` (a bad value prints the valid ones and exits 2). The installer does not schedule it. For a weekly copy, add this line with `crontab -e` as root: `0 3 * * 0 python3 /opt/matinee/ops/export_csv.py -o /var/backups/matinee/`.
+- **From cron**: `python3 /opt/matinee/current/ops/export_csv.py -o /var/backups/matinee/` (after a plain install that ha-deploy has not adopted, the path is `/opt/matinee/ops/` without `current`) writes the same dated file there (atomically, mode 0600, reading the database read-only); with no `-o` it prints to stdout. It takes the same filters and shape as options: `--shape title`, `--kind`, `--format`, `--service` and `--location` (a bad value prints the valid ones and exits 2). The installer does not schedule it. For a weekly copy, add this line with `crontab -e` as root: `0 3 * * 0 python3 /opt/matinee/ops/export_csv.py -o /var/backups/matinee/`.
 - **Columns**: `title, year, tmdb_id, imdb_id, certification, runtime, kind, format, service, location_path, user_rating, watch_count, last_watched, added_on, edition, code_status, purchased_on, price, youtube_link, fandango_link`. `certification` is the editor override when there is one; `added_on` is the date that copy was added; the rating and watch columns repeat on each of a title's rows. The last four describe the copy: `code_status` is `none`, `unredeemed`, `redeemed` or `expired`, and `price` is dollars with two decimals (`24.99`). `youtube_link` is the full `https://www.youtube.com/watch?v=<id>` address of a digital copy's YouTube page, empty when there is none (an address rather than the bare id, because an id can start with `-`). `fandango_link` is the copy's Fandango at Home page, `https://athome.fandango.com/content/browse/details/title/<id>` (the film's name in the address is not stored; Fandango at Home ignores it), empty when there is none.
 - **File format**: UTF-8 with a byte-order mark (Excel then shows accents such as "Amélie" correctly), RFC 4180 quoting and CRLF line endings. A text cell that starts with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet never runs it as a formula.
 - **Not exported**: watch notes (editor-only data) and titles with no copies.

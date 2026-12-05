@@ -94,6 +94,8 @@ Then `rc-service matinee start`. The copy has the schema of the release you upgr
 again on start (`migrate()`), so a migration that failed halfway starts again from clean data. To go back to the previous
 release as well, install that release's `setup-matinee.sh` over this one before starting, or swap back the previous
 app directory the installer keeps as `/opt/matinee.old` until the next upgrade (commands in the README's upgrade section).
+On a host that ha-deploy deploys to, a failed deploy is rolled back by the deployer itself, with the snapshot of
+`/var/lib/matinee` (without `images/`) it took just before; those snapshots are in `/var/backups/ha-deploy/matinee/`.
 
 ## Restore uploaded covers
 
@@ -117,7 +119,8 @@ chown -R matinee:matinee /var/lib/matinee/images
 
 # b. re-fetch everything from TMDB: one request per title, at least 0.3 s apart, so a big collection takes a while
 set -a; . /etc/conf.d/matinee; set +a
-python3 /opt/matinee/ops/refresh_titles.py --stale-days 0 --limit 5000 --delay 0.3
+# (after a plain install that ha-deploy has not adopted: /opt/matinee/ops/refresh_titles.py)
+python3 /opt/matinee/current/ops/refresh_titles.py --stale-days 0 --limit 5000 --delay 0.3
 chown -R matinee:matinee /var/lib/matinee/images
 ```
 

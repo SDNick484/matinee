@@ -69,10 +69,10 @@ A title eBay could not answer adds a line with its id, the HTTP status and eBay'
 next title. A refused key, or eBay's daily quota being used up, ends the run early. The next night tries again, and
 a listing found before is kept until a check succeeds.
 
-To run it now, as root:
+To run it now, as root (after a plain install that ha-deploy has not adopted, the path is `/opt/matinee/ops/` without `current`):
 
 ```sh
-python3 /opt/matinee/ops/check_prices.py
+python3 /opt/matinee/current/ops/check_prices.py
 tail /var/log/ops.log
 ```
 

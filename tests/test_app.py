@@ -82,9 +82,38 @@ def test_healthz_counts():
     assert c.get("/healthz").get_json() == {"ok": True, "titles": 1, "copies": 1, "commit": None}
 
 
-def test_healthz_names_the_stamped_commit(monkeypatch):
-    monkeypatch.setattr(matinee, "COMMIT", "63ff0bc")
-    assert c.get("/healthz").get_json()["commit"] == "63ff0bc"
+SHA_A, SHA_B = "0123456789abcdef0123456789abcdef01234567", "f" * 40
+
+
+def test_healthz_commit(tmp_path, monkeypatch):
+    """/healthz reports line 1 of COMMIT beside app.py, read on every request (what ha-deploy's release mode compares
+    with the commit it deployed), and only when it is a full 40 character SHA."""
+    monkeypatch.setattr(matinee, "APP_DIR", tmp_path)
+    assert c.get("/healthz").get_json() == {"ok": True, "titles": 0, "copies": 0, "commit": None}   # no COMMIT file
+    (tmp_path / "COMMIT").write_text(f"{SHA_A}\nexample/matinee\n", encoding="utf-8")           # what ha-deploy writes
+    assert c.get("/healthz").get_json() == {"ok": True, "titles": 0, "copies": 0, "commit": SHA_A}  # every key stays
+    (tmp_path / "COMMIT").write_text(f"{SHA_B}\nexample/matinee\n", encoding="utf-8")           # a deploy: no restart
+    assert c.get("/healthz").get_json()["commit"] == SHA_B
+    # the installer's own four lines (commit, repo, date, dirty) read the same way
+    (tmp_path / "COMMIT").write_text(f"{SHA_A}\nexample/matinee\n2026-11-26\ndirty\n", encoding="utf-8")
+    assert c.get("/healthz").get_json()["commit"] == SHA_A
+    for bad in ("", "\n", "63ff0bc\n", SHA_A[:39] + "\n", SHA_A + "0\n", SHA_A.upper() + "\n", "g" * 40 + "\n",
+                f"example/matinee\n{SHA_A}\n", f" {SHA_A}\n", "\xff\xfe\n", SHA_A + "\n" + "x" * 600):
+        (tmp_path / "COMMIT").write_bytes(bad.encode("latin-1"))
+        assert c.get("/healthz").get_json()["commit"] is None, bad
+    (tmp_path / "COMMIT").unlink()
+    assert c.get("/healthz").get_json()["commit"] is None
+
+
+def test_healthz_needs_no_login(tmp_path, monkeypatch):
+    # the deployer asks on loopback with no credentials; a monitor may ask through Cloudflare without a JWT
+    monkeypatch.setattr(matinee, "APP_DIR", tmp_path)
+    monkeypatch.setattr(matinee, "PUBLIC_VIEW", False)
+    monkeypatch.setattr(matinee, "LAN_EDIT", False)
+    (tmp_path / "COMMIT").write_text(SHA_A + "\n", encoding="utf-8")
+    for headers in ({}, {"Cf-Ray": "x"}):
+        r = c.get("/healthz", headers=headers)
+        assert r.status_code == 200 and r.get_json()["commit"] == SHA_A, headers
 
 
 def test_healthz_commit_is_null_without_the_commit_file():
@@ -93,16 +122,17 @@ def test_healthz_commit_is_null_without_the_commit_file():
 
 
 @pytest.mark.parametrize("body,expected", [
-    ("63ff0bc\n", "63ff0bc"),
-    ("63ff0bc3f2a1d0e9b8c7a6f5e4d3c2b1a0998877\nSDNick484/matinee\n2026-11-26\ndirty\n",
-     "63ff0bc3f2a1d0e9b8c7a6f5e4d3c2b1a0998877"),
+    (SHA_A + "\n", SHA_A),
+    (SHA_A, SHA_A),                                              # no newline at the end
+    (f"{SHA_A}\nSDNick484/matinee\n2026-11-26\ndirty\n", SHA_A),
+    ("63ff0bc\n", None),            # a short hash is not what a deployer can compare: the full SHA or nothing
     ("63ff0bc-dirty\n", None),       # the dirty mark is its own line, never part of the hash
     ("not a commit\n", None),
     ("", None),
-    ("\n63ff0bc\n", None),
-    ("63ff0bc" + "0" * 600 + "\n", None),   # bigger than any COMMIT file is
+    (f"\n{SHA_A}\n", None),
+    (SHA_A + "0" * 600 + "\n", None),   # bigger than any COMMIT file is
 ])
-def test_read_commit_takes_line_one_only_when_it_is_a_hash(tmp_path, body, expected):
+def test_read_commit_takes_line_one_only_when_it_is_a_full_sha(tmp_path, body, expected):
     f = tmp_path / "COMMIT"
     f.write_text(body, encoding="utf-8")
     assert matinee.read_commit(f) == expected
@@ -120,8 +150,10 @@ def test_env_example_lists_every_documented_variable():
 
 def test_setup_head_exports_all_env_vars():
     setup_head = (Path(matinee.APP_DIR) / "installer" / "setup-head.sh").read_text()
-    export_match = re.search(r"^export\s+PORT\s+(.+)$", setup_head, re.M)
-    assert export_match, "setup-head.sh missing export line"
+    # the matinee service's init script: a tracked file that the installer and ha-deploy both install
+    initd = (Path(matinee.APP_DIR) / "deploy" / "matinee.initd").read_text()
+    export_match = re.search(r"^export\s+PORT\s+(.+)$", initd, re.M)
+    assert export_match, "deploy/matinee.initd missing export line"
     exported_vars = set(export_match.group(0).split()[1:])
     # /etc/conf.d/matinee is root-only (chmod 600) and gunicorn runs as matinee, so this export line is the only
     # way a setting reaches the app; MATINEE_CONF_EXPORTED on it is what lets settings.py start beside a file it
