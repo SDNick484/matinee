@@ -516,4 +516,4 @@ curl -s -i -X POST 'http://homeassistant.example.com:8123/api/webhook/<a long ra
 Home Assistant answers an empty `200`, also for a webhook id it doesn't know, so check **Settings → Automations →
 Matinee price drop → Traces**: a trace means the id matched. To see a real one, set a target above a listing's
 price on the Wanted list (the check on save runs at once), or run the nightly check as root:
-`python3 /opt/matinee/ops/check_prices.py`.
+`python3 /opt/matinee/current/ops/check_prices.py` (after a plain install that ha-deploy has not adopted, the path is `/opt/matinee/ops/` without `current`).

@@ -523,14 +523,16 @@ def image_files(p):
     return send_from_directory(IMAGE_DIR, p, max_age=30 * 86400)
 
 
-COMMIT_RE = re.compile(r"[0-9a-f]{7,40}")
+COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 
 
 def read_commit(path):
-    """The short commit hash on line 1 of the COMMIT file installer/build.sh writes beside app.py, else None.
+    """The full commit SHA on line 1 of a COMMIT file, else None.
 
-    Read once at import (COMMIT below). Absent, unreadable, oversized or not a hash: None, so a development tree
-    answers null. The hash is public (it names a commit of a public repository); nothing else is read from it.
+    installer/build.sh writes COMMIT beside app.py for a plain install, and ha-deploy writes it into every release
+    (line 1 the SHA, line 2 owner/name). Absent, unreadable, oversized or not 40 lowercase hex characters: None, so a
+    development tree answers null. The hash is public (it names a commit of a public repository); nothing else is
+    read from it.
     """
     try:
         with open(path, "rb") as f:
@@ -543,7 +545,10 @@ def read_commit(path):
     return first if COMMIT_RE.fullmatch(first) else None
 
 
-COMMIT = read_commit(APP_DIR / "COMMIT")
+def deployed_commit():
+    """The commit this code was deployed from: COMMIT beside app.py, read on every request, so it is never stale and
+    never baked in at start. ha-deploy compares it with the commit it deployed."""
+    return read_commit(APP_DIR / "COMMIT")
 
 
 @app.get("/healthz")
@@ -552,7 +557,7 @@ def healthz():
     t = con.execute("SELECT count(*) FROM titles").fetchone()[0]
     c = con.execute("SELECT count(*) FROM copies").fetchone()[0]
     con.close()
-    return {"ok": True, "titles": t, "copies": c, "commit": COMMIT}
+    return {"ok": True, "titles": t, "copies": c, "commit": deployed_commit()}
 
 
 # ============================================================================== tmdb

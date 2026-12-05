@@ -400,7 +400,8 @@ def test_setting_is_written_exported_and_documented():
     head = (ROOT / "installer" / "setup-head.sh").read_text(encoding="utf-8")
     import re
     assert re.search(r'^add_setting "\$CONF" HA_PLAY_WEBHOOK_URL "" ".+"$', head, re.M)
-    export = next(l for l in head.splitlines() if l.startswith("export PORT "))
+    initd = (ROOT / "deploy" / "matinee.initd").read_text(encoding="utf-8")
+    export = next(l for l in initd.splitlines() if l.startswith("export PORT "))
     assert " HA_PLAY_WEBHOOK_URL " in f" {export} "
     mcp = re.search(r"cat > /etc/init\.d/matinee-mcp <<'EOF'\n(.*?)\nEOF\n", head, re.S).group(1)
     assert "HA_PLAY_WEBHOOK_URL" not in mcp, "the matinee-mcp service never gets the play webhook"

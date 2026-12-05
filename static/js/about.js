@@ -1,7 +1,8 @@
 // Matinee — about and not-found views.
 import { state } from "./core.js";
 
-  // The commit the server runs, from /healthz (public). Only an editor (state.me is set on admin pages) sees it.
+  // The commit the server runs, from /healthz (public): the full SHA, shown as its first seven characters. Only an
+  // editor (state.me is set on admin pages) sees it.
   async function showCommit(container) {
     try {
       const res = await fetch("/healthz", { headers: { Accept: "application/json" } });
@@ -11,7 +12,8 @@ import { state } from "./core.js";
       const p = document.createElement("p");
       p.className = "about-commit";
       p.style.cssText = "font-size:var(--fs-sm);color:var(--ink-2);margin-top:var(--s2)";
-      p.textContent = `Running commit ${commit}`;
+      p.title = commit;
+      p.textContent = `Running commit ${String(commit).slice(0, 7)}`;
       view.appendChild(p);
     } catch {
       // the page works without the line

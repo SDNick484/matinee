@@ -8,6 +8,10 @@
 # /opt/matinee.old until the next upgrade), start and poll /healthz. Any failure after the stop puts the old
 # directory back and starts the services again.
 #
+# On a host where ha-deploy's release mode deploys the app (/opt/matinee/current exists) it leaves the app, its init
+# script, and the running service alone: it only adds missing settings, the root cron jobs, log rotation, health
+# checks, and the matinee-mcp service (its venv and init script), which ha-deploy does not manage.
+#
 #   sh setup-matinee.sh               install / upgrade
 #   MATINEE_PORT=8771 sh setup-matinee.sh
 #   sh setup-matinee.sh --uninstall   remove app, service, users, log rotation and health checks (keeps /var/lib/matinee and backups)
@@ -72,6 +76,12 @@ if [ "${1:-}" = "--uninstall" ]; then
   echo "Removed app, service, users, log rotation, health checks and the backup, refresh and restore-test jobs. Data kept in $DATA_DIR, config in $CONF, backups in /var/backups/matinee."
   exit 0
 fi
+
+# Under ha-deploy's release mode (deploy/app.toml) the code is /opt/matinee/releases/<sha>, with /opt/matinee/current
+# pointing at the running one. This installer then leaves /opt/matinee, /etc/init.d/matinee, and the running matinee
+# service alone: no backup, stop, swap, or start. Upgrades come from merges to main.
+RELEASE=0
+if [ -e "$APP_DIR/current" ] || [ -L "$APP_DIR/current" ]; then RELEASE=1; fi
 
 # an existing install keeps its port
 [ -f "$CONF" ] && PORT=$(sed -n 's/^PORT=//p' "$CONF" | head -n1) && PORT=${PORT:-8771}
@@ -139,18 +149,29 @@ mkdir -p "$DATA_DIR/images" /var/backups/matinee
 
 # The slow work happens now, while the installed version is still serving: unpack the new app beside the old one
 # and refresh the MCP venv from the new requirements. Downtime is then the swap and the restart only.
-echo "==> Unpacking app"
 TMP=$(mktemp -d /tmp/matinee-tmp.XXXXXX 2>/dev/null || mktemp -d -t matinee-tmp.XXXXXX 2>/dev/null || mktemp -d)
 sed -n '/^__PAYLOAD_BELOW__$/,$p' "$0" | tail -n +2 | base64 -d | ( cd "$TMP" && tar -xzf - )
-rm -rf "$APP_DIR.new" && mv "$TMP/matinee" "$APP_DIR.new"
-rm -rf "$TMP"; TMP=""
+if [ "$RELEASE" = 1 ]; then
+  echo "==> $APP_DIR/current exists: the app is deployed by ha-deploy, so $APP_DIR is left as it is"
+  PAYLOAD="$TMP/matinee"                 # only the cron jobs are installed from it; on_exit removes it
+  MCP_REQS="$APP_DIR/current/requirements-mcp.txt"   # matinee-mcp runs the release, so its venv follows the release
+else
+  echo "==> Unpacking app"
+  rm -rf "$APP_DIR.new" && mv "$TMP/matinee" "$APP_DIR.new"
+  rm -rf "$TMP"; TMP=""
+  PAYLOAD="$APP_DIR"                     # where the payload is once the swap below is done
+  MCP_REQS="$APP_DIR.new/requirements-mcp.txt"
+fi
 commit_label() {  # commit_label DIR -> the commit DIR/COMMIT names (line 1, "-dirty" when line 4 says so), or unknown
-  _c=$(sed -n 1p "$1/COMMIT" 2>/dev/null || true)
+  _c=$(sed -n 1p "$1/COMMIT" 2>/dev/null | cut -c1-7 || true)
   if [ "$(sed -n 4p "$1/COMMIT" 2>/dev/null || true)" = dirty ]; then _c="$_c-dirty"; fi
   echo "${_c:-unknown}"
 }
-if [ "$HAD_APP" = 1 ]; then echo "    upgrading $(commit_label "$APP_DIR") → $(commit_label "$APP_DIR.new")"; fi
-chown -R root:root "$APP_DIR.new"
+if [ "$RELEASE" = 0 ]; then
+  if [ "$HAD_APP" = 1 ]; then echo "    upgrading $(commit_label "$APP_DIR") → $(commit_label "$APP_DIR.new")"; fi
+  chown -R root:root "$APP_DIR.new"
+  chmod 755 "$APP_DIR.new"   # root-owned and not writable by the service user: the app only reads its own code
+fi
 chown -R "$SVC_USER:$SVC_USER" "$DATA_DIR"
 chmod 750 "$DATA_DIR"
 
@@ -162,7 +183,7 @@ echo "==> Installing MCP HTTP service (pip venv)"
 MCP_OK=0 MCP_REFRESH_FAILED=0 MCP_HAD_VENV=0
 [ -x "$MCP_VENV/bin/pip" ] && MCP_HAD_VENV=1
 # shellcheck disable=SC2015  # deliberate: any failure in the chain (including MCP_OK=1) falls through to the warning branch
-apk add --no-cache py3-pip >/dev/null 2>&1 && { [ -x "$MCP_VENV/bin/python" ] || python3 -m venv "$MCP_VENV"; } && "$MCP_VENV/bin/pip" install --no-cache-dir --upgrade -q -r "$APP_DIR.new/requirements-mcp.txt" && MCP_OK=1 || MCP_REFRESH_FAILED=1
+apk add --no-cache py3-pip >/dev/null 2>&1 && { [ -x "$MCP_VENV/bin/python" ] || python3 -m venv "$MCP_VENV"; } && "$MCP_VENV/bin/pip" install --no-cache-dir --upgrade -q -r "$MCP_REQS" && MCP_OK=1 || MCP_REFRESH_FAILED=1
 if [ "$MCP_REFRESH_FAILED" = 1 ]; then
   if [ "$MCP_HAD_VENV" = 1 ]; then
     MCP_OK=1
@@ -177,7 +198,7 @@ fi
 # ignores the label and overwrites the day's scheduled copy. Any failure aborts, with the old version untouched.
 DB_DIR=$(sed -n 's/^DATA_DIR=//p' "$CONF" 2>/dev/null | tail -n 1 | tr -d "\"'")
 DB_DIR=${DB_DIR:-$DATA_DIR}
-if [ -f "$DB_DIR/matinee.db" ]; then
+if [ "$RELEASE" = 0 ] && [ -f "$DB_DIR/matinee.db" ]; then
   UPGRADE=1
   echo "==> Taking the pre-upgrade backup"
   if ! sh "$APP_DIR.new/ops/matinee-backup" pre-upgrade; then
@@ -193,23 +214,25 @@ latest_pre_upgrade() {  # path of the newest pre-upgrade copy, or nothing
 }
 
 # ---------------------------------------------------------------- the swap (downtime starts here)
-# What was running is what a rollback starts again.
-[ -x /etc/init.d/matinee-mcp ] && rc-service matinee-mcp status >/dev/null 2>&1 && WAS_UP_MCP=1 || true
-[ -x /etc/init.d/matinee ] && rc-service matinee status >/dev/null 2>&1 && WAS_UP_APP=1 || true
-GUARD=1
-[ -x /etc/init.d/matinee-mcp ] && rc-service matinee-mcp stop >/dev/null 2>&1 || true
-[ -x /etc/init.d/matinee ] && rc-service matinee stop >/dev/null 2>&1 || true
 IP=$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -n1)
 IP=${IP:-127.0.0.1}
-if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$PORT\$"; then
-  echo "Port $PORT is already in use by something else. Re-run with MATINEE_PORT=<free port>."; exit 1
-fi
+if [ "$RELEASE" = 0 ]; then
+  # What was running is what a rollback starts again.
+  [ -x /etc/init.d/matinee-mcp ] && rc-service matinee-mcp status >/dev/null 2>&1 && WAS_UP_MCP=1 || true
+  [ -x /etc/init.d/matinee ] && rc-service matinee status >/dev/null 2>&1 && WAS_UP_APP=1 || true
+  GUARD=1
+  [ -x /etc/init.d/matinee-mcp ] && rc-service matinee-mcp stop >/dev/null 2>&1 || true
+  [ -x /etc/init.d/matinee ] && rc-service matinee stop >/dev/null 2>&1 || true
+  if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$PORT\$"; then
+    echo "Port $PORT is already in use by something else. Re-run with MATINEE_PORT=<free port>."; exit 1
+  fi
 
-echo "==> Swapping in the new version"
-SWAP=1
-rm -rf "$APP_DIR.failed" "$APP_DIR.old"   # only now: until here the previous upgrade's copy was still there
-if [ "$HAD_APP" = 1 ]; then mv "$APP_DIR" "$APP_DIR.old"; fi
-mv "$APP_DIR.new" "$APP_DIR"
+  echo "==> Swapping in the new version"
+  SWAP=1
+  rm -rf "$APP_DIR.failed" "$APP_DIR.old"   # only now: until here the previous upgrade's copy was still there
+  if [ "$HAD_APP" = 1 ]; then mv "$APP_DIR" "$APP_DIR.old"; fi
+  mv "$APP_DIR.new" "$APP_DIR"
+fi
 
 # ---------------------------------------------------------------- config
 add_setting() {  # add_setting FILE KEY VALUE COMMENT — only if KEY isn't there yet
@@ -321,31 +344,12 @@ HC_LINE="Matinee|http://127.0.0.1:$PORT/healthz|matinee"
 add_health_check "$HC_LINE" matinee
 
 # ---------------------------------------------------------------- service
-cat > /etc/init.d/matinee <<'EOF'
-#!/sbin/openrc-run
-name="matinee"
-description="Matinee movie collection"
-: ${PORT:=8771}
-: ${DATA_DIR:=/var/lib/matinee}
-export HOME=/var/lib/matinee  # newer gunicorn keeps a small control socket under $HOME
-# /etc/conf.d/matinee is root-only and the app runs as matinee, so it cannot read the file itself: tell it the
-# settings below came from that file (settings.py refuses to start beside a config it cannot read otherwise).
-MATINEE_CONF_EXPORTED=1
-export PORT DATA_DIR CF_TEAM_DOMAIN CF_AUD ADMIN_EMAILS LAN_EDIT LAN_HOSTS PUBLIC_VIEW TMDB_READ_TOKEN MATINEE_API_KEY MATINEE_READ_KEY OMDB_API_KEY ANTHROPIC_SEARCH_KEY ANTHROPIC_SEARCH_MODEL ASK_DAILY_LIMIT HA_WEBHOOK_URL HA_PLAY_WEBHOOK_URL EBAY_CLIENT_ID EBAY_CLIENT_SECRET EBAY_SHIP_ZIP HA_PRICE_WEBHOOK_URL WISHLIST_URL WISHLIST_MOVIE_URL MATINEE_CONF_EXPORTED
-supervisor="supervise-daemon"
-respawn_delay=5
-respawn_max=10
-respawn_period=600
-command="/usr/bin/gunicorn"
-command_args="--preload --workers 2 --threads 4 --timeout 60 --bind 0.0.0.0:${PORT} --chdir /opt/matinee --access-logfile /var/log/matinee.log --error-logfile /var/log/matinee.log app:app"
-command_user="matinee"
-# what gunicorn prints before it opens its own log (an app that refuses to start) lands in the same file
-error_log="/var/log/matinee.log"
-depend() { need net; after firewall; }
-start_pre() { checkpath -f -m 0640 -o matinee:matinee /var/log/matinee.log; }
-EOF
-chmod +x /etc/init.d/matinee
+# The tracked init script (deploy/matinee.initd). Under release mode ha-deploy installs it from the release, so it is
+# not replaced here.
+[ "$RELEASE" = 1 ] || install -m 755 "$APP_DIR/deploy/matinee.initd" /etc/init.d/matinee
 
+# matinee-mcp is not deployed by ha-deploy: this installer owns its init script, its venv and its start. It runs
+# mcp_http.py from the same code as the app: the release /opt/matinee/current points at, else /opt/matinee.
 cat > /etc/init.d/matinee-mcp <<'EOF'
 #!/sbin/openrc-run
 name="matinee-mcp"
@@ -380,13 +384,27 @@ respawn_delay=5
 respawn_max=10
 respawn_period=600
 command="/opt/matinee-mcp/venv/bin/python"
-command_args="/opt/matinee/mcp_http.py"
+# Under ha-deploy's release mode the code is the release that /opt/matinee/current points at;
+# after a plain install it is in /opt/matinee itself.
+if [ -e /opt/matinee/current ]; then
+	matinee_dir=/opt/matinee/current
+else
+	matinee_dir=/opt/matinee
+fi
+command_args="${matinee_dir}/mcp_http.py"
 command_user="matinee-mcp:matinee-mcp"
-directory="/opt/matinee"
+directory="${matinee_dir}"
 output_log="/var/log/matinee-mcp.log"
 error_log="/var/log/matinee-mcp.log"
 depend() { need net matinee; after firewall; }
-start_pre() { checkpath -f -m 0640 -o matinee-mcp:matinee-mcp /var/log/matinee-mcp.log; }
+start_pre() {
+	checkpath -f -m 0640 -o matinee-mcp:matinee-mcp /var/log/matinee-mcp.log
+	# Its /healthz names the commit in /opt/matinee-mcp/COMMIT. After a plain install the installer writes that
+	# file; under release mode the code is whatever release is current at this start, so stamp it now.
+	if [ -e /opt/matinee/current ] && [ -f /opt/matinee/current/COMMIT ]; then
+		cp /opt/matinee/current/COMMIT /opt/matinee-mcp/COMMIT || true
+	fi
+}
 EOF
 chmod +x /etc/init.d/matinee-mcp
 
@@ -413,7 +431,11 @@ touch /var/log/matinee.log
 chown "$SVC_USER:$SVC_USER" /var/log/matinee.log
 chmod 640 /var/log/matinee.log
 rc-update add matinee default >/dev/null 2>&1 || true
-rc-service matinee start
+if [ "$RELEASE" = 1 ]; then
+  echo "    Not restarting: the service keeps running the release ha-deploy put in $APP_DIR/current"
+else
+  rc-service matinee start
+fi
 i=0
 until wget -qO- "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; do
   i=$((i+1)); [ $i -gt 25 ] && { echo "Service didn't come up (the previous version is put back); see /var/log/matinee.log"; tail -n 20 /var/log/matinee.log; exit 1; }
@@ -423,15 +445,17 @@ done
 GUARD=0
 # matinee-mcp reads the same COMMIT file from beside its venv (MCP_COMMIT_FILE empty). Copied only now, once the new
 # version answers, so a rollback leaves the old copy in place; a payload without one clears a stale copy.
+# Under release mode matinee-mcp's init script stamps it at each start, from the release it starts.
 mkdir -p /opt/matinee-mcp
-if [ -f "$APP_DIR/COMMIT" ]; then cp "$APP_DIR/COMMIT" /opt/matinee-mcp/COMMIT; else rm -f /opt/matinee-mcp/COMMIT; fi
+if [ "$RELEASE" = 1 ]; then :
+elif [ -f "$APP_DIR/COMMIT" ]; then cp "$APP_DIR/COMMIT" /opt/matinee-mcp/COMMIT; else rm -f /opt/matinee-mcp/COMMIT; fi
 
 # ---------------------------------------------------------------- backups & maintenance
 echo "==> Installing nightly backup and refresh jobs and the weekly restore test"
 mkdir -p /etc/periodic/daily /etc/periodic/weekly
-install -m 755 "$APP_DIR/ops/matinee-backup" /etc/periodic/daily/matinee-backup
-install -m 755 "$APP_DIR/ops/matinee-refresh" /etc/periodic/daily/matinee-refresh
-install -m 755 "$APP_DIR/ops/matinee-restore-test" /etc/periodic/weekly/matinee-restore-test
+install -m 755 "$PAYLOAD/ops/matinee-backup" /etc/periodic/daily/matinee-backup
+install -m 755 "$PAYLOAD/ops/matinee-refresh" /etc/periodic/daily/matinee-refresh
+install -m 755 "$PAYLOAD/ops/matinee-restore-test" /etc/periodic/weekly/matinee-restore-test
 rc-update add crond default >/dev/null 2>&1 || true
 rc-service crond start >/dev/null 2>&1 || true
 
@@ -440,7 +464,9 @@ install_logrotate
 
 # The nightly job's plain copy is only for a fresh install: after an upgrade it would overwrite tonight's copy with
 # the migrated database, and the pre-upgrade copy above is the one to go back to.
-if [ "$UPGRADE" = 1 ]; then
+if [ "$RELEASE" = 1 ]; then
+  :   # nothing was upgraded, and tonight's scheduled copy is left for the nightly job
+elif [ "$UPGRADE" = 1 ]; then
   echo "==> Pre-upgrade backup taken before the swap: $(latest_pre_upgrade)"
 else
   echo "==> Taking a first backup"
@@ -457,7 +483,9 @@ MCP_LEVEL=$(mcp_level "$(conf_val MATINEE_MCP_READONLY)" "$(conf_val MATINEE_MCP
 MCP_STATE=off
 if [ "${MCP_OK:-0}" = 1 ] && [ -n "$(conf_val CF_ACCESS_AUD)" ] && [ -n "$(conf_val MCP_PUBLIC_HOSTS)" ] && [ -n "$(conf_val "$(mcp_key_name)")" ]; then
   echo "==> Starting matinee-mcp"
-  rc-service matinee-mcp start || true
+  # Under release mode nothing above stopped it, and it is still this installer's service: restart it, so it runs
+  # the init script and the venv this run just wrote (and the release in current, not what a plain install left).
+  if [ "$RELEASE" = 1 ]; then rc-service matinee-mcp restart || true; else rc-service matinee-mcp start || true; fi
   MCP_STATE=failed
   i=0
   while [ $i -lt 20 ]; do
@@ -475,6 +503,7 @@ if [ "$MCP_STATE" = up ]; then
 fi
 
 echo
+[ "$RELEASE" = 1 ] && echo "Matinee is deployed by ha-deploy ($APP_DIR/current -> $(readlink "$APP_DIR/current")): this run only added missing settings, the cron jobs and the matinee-mcp service. Upgrades come from merges to main."
 echo "Matinee is running:  http://$IP:$PORT/        (editing on the LAN: http://$IP:$PORT/admin)"
 echo "Health: $(wget -qO- "http://127.0.0.1:$PORT/healthz")"
 [ -n "${ADDED:-}" ] && echo "New settings added:${ADDED}"
@@ -499,7 +528,7 @@ case "$MCP_STATE" in
 esac
 [ -n "$(conf_val MCP_ALLOWED_EMAILS)" ] || echo "  - MCP_ALLOWED_EMAILS is empty: anyone the Access policy admits can read the collection. Set it in $CONF, then rc-service matinee-mcp restart"
 echo "  - MCP tunnel route: mcp.<your-domain>, path ^/matinee/ -> http://$(conf_val MCP_HTTP_BIND):$(conf_val MCP_HTTP_PORT) (leave the Host header override unset)"
-if [ "$HAD_APP" = 1 ] && [ -d "$APP_DIR.old" ]; then
+if [ "$RELEASE" = 0 ] && [ "$HAD_APP" = 1 ] && [ -d "$APP_DIR.old" ]; then
   echo
   echo "The previous version is kept in $APP_DIR.old until the next upgrade. To go back to it:"
   echo "  rc-service matinee-mcp stop; rc-service matinee stop"

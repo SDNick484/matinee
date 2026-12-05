@@ -1,5 +1,6 @@
 """Engineering rule 7 (CLAUDE.md): every setting the Python code reads is in three places, with a comment line
-in .env.example, an add_setting call in installer/setup-head.sh, and a name on an export line of that script.
+in .env.example, an add_setting call in installer/setup-head.sh, and a name on an export line of an init script:
+deploy/matinee.initd (the matinee service) or the matinee-mcp one that installer/setup-head.sh writes.
 This test reads the code, not a list, so a new os.environ read fails until all three places name it."""
 import ast
 import re
@@ -9,6 +10,7 @@ import app as matinee
 
 ROOT = Path(matinee.APP_DIR)
 SETUP = ROOT / "installer" / "setup-head.sh"
+INITD = ROOT / "deploy" / "matinee.initd"
 
 # Names the code reads from the environment that are not Matinee settings (the process's own, not ours to
 # document). A real setting belongs in all three places instead.
@@ -65,7 +67,7 @@ def add_setting_keys():
 
 def exported_keys():
     keys = set()
-    for line in SETUP.read_text(encoding="utf-8").splitlines():
+    for line in (SETUP.read_text(encoding="utf-8") + "\n" + INITD.read_text(encoding="utf-8")).splitlines():
         m = re.match(r"\s*export\s+(.+)$", line)
         if m:
             keys |= {tok.split("=", 1)[0] for tok in m.group(1).split() if re.fullmatch(r"[A-Z][A-Z0-9_]*(=.*)?", tok)}
@@ -86,7 +88,7 @@ def parity_gaps():
             gaps.append(f"{key} ({where}) is missing from installer/setup-head.sh's add_setting list: "
                         f"add `add_setting \"$CONF\" {key} ...`")
         if key not in exported:
-            gaps.append(f"{key} ({where}) is missing from every export line in installer/setup-head.sh: "
+            gaps.append(f"{key} ({where}) is missing from every export line in deploy/matinee.initd and installer/setup-head.sh: "
                         f"add it to the export line of the init script that needs it")
     return gaps
 

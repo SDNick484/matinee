@@ -5,6 +5,8 @@
 #   - eBay prices for wanted movies with a target price, when EBAY_CLIENT_ID is set
 # Config: /etc/conf.d/matinee
 # Log: /var/log/ops.log
+# The Python scripts run from the installed app: the release /opt/matinee/current points at when ha-deploy deploys
+# the app (deploy/app.toml), /opt/matinee itself after a plain install.
 
 set -u
 CONF=/etc/conf.d/matinee
@@ -13,13 +15,16 @@ set -a
 [ -f "$CONF" ] && . "$CONF"
 set +a
 
+APP=/opt/matinee
+if [ -e "$APP/current" ]; then APP=$APP/current; fi
+
 if [ -n "${OMDB_API_KEY:-}" ]; then
-  python3 /opt/matinee/ops/refresh_ratings.py --limit 50 >> /var/log/ops.log 2>&1 || true
+  python3 "$APP/ops/refresh_ratings.py" --limit 50 >> /var/log/ops.log 2>&1 || true
 fi
 if [ -n "${TMDB_READ_TOKEN:-}" ]; then
   # 25 titles a night is plenty: a collection of 1,500 films turns over in two months
-  python3 /opt/matinee/ops/refresh_titles.py --limit 25 --stale-days 180 >> /var/log/ops.log 2>&1 || true
+  python3 "$APP/ops/refresh_titles.py" --limit 25 --stale-days 180 >> /var/log/ops.log 2>&1 || true
 fi
 if [ -n "${EBAY_CLIENT_ID:-}" ]; then
-  python3 /opt/matinee/ops/check_prices.py >> /var/log/ops.log 2>&1 || true
+  python3 "$APP/ops/check_prices.py" >> /var/log/ops.log 2>&1 || true
 fi

@@ -37,7 +37,7 @@ jobs:
 
       - name: shellcheck (POSIX sh)
         run: |
-          shellcheck -s sh installer/setup-head.sh installer/build.sh ops/matinee-backup ops/matinee-refresh ops/matinee-restore-test
+          shellcheck -s sh installer/setup-head.sh installer/build.sh ops/matinee-backup ops/matinee-refresh ops/matinee-restore-test deploy/build.sh deploy/rehearse.sh
 
       - name: ruff check
         run: |
@@ -139,6 +139,19 @@ jobs:
           cp static/js/package.json static/js/core.js "$t/"
           echo 'const x = ;' >> "$t/core.js"
           if node --check "$t/core.js" 2>/dev/null; then echo "node --check accepted a broken module" >&2; exit 1; fi
+
+  # Alpine release: deploy/rehearse.sh. The deployer only deploys commits whose checks passed, so this job is what
+  # keeps a broken build script, init script, installer, or cron job off the host.
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Rehearse adopt, deploy, and rollback
+        run: docker run --rm -v "$PWD:/src:ro" alpine:3.24 sh /src/deploy/rehearse.sh
 
   test-alpine:
     name: Alpine Linux Container (production parity)

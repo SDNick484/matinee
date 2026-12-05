@@ -13,20 +13,20 @@ def done_section():
 
 def test_every_ci_job_is_named():
     jobs = re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", CI.split("\njobs:", 1)[1], flags=re.M)
-    assert set(jobs) == {"lint", "ui-smoke", "test-python", "test-alpine"}, jobs
+    assert set(jobs) == {"lint", "ui-smoke", "test-python", "test-alpine", "release"}, jobs
     done = done_section()
-    for name in ("Lint (shellcheck + ruff)", "UI smoke", "Python 3.12", "3.13", "3.14", "Alpine"):
+    for name in ("Lint (shellcheck + ruff)", "UI smoke", "Python 3.12", "3.13", "3.14", "Alpine", "release"):
         assert name in done, name
-    assert "six" in done and "seven" not in done
+    assert "seven" in done and "six" not in done
 
 
 def test_lint_commands_are_listed():
     done = done_section()
     assert "ruff check" in done
     assert "shellcheck -s sh installer/setup-head.sh installer/build.sh ops/matinee-backup ops/matinee-refresh " \
-           "ops/matinee-restore-test" in done
+           "ops/matinee-restore-test deploy/build.sh deploy/rehearse.sh" in done
     assert "shellcheck -s sh installer/setup-head.sh installer/build.sh ops/matinee-backup ops/matinee-refresh " \
-           "ops/matinee-restore-test" in CI
+           "ops/matinee-restore-test deploy/build.sh deploy/rehearse.sh" in CI
 
 
 def test_people_and_privacy_rule():
