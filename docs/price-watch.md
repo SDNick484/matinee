@@ -13,7 +13,8 @@ Only Buy It Now listings located in the US count, in US dollars, with a shipping
 ## What is stored
 
 For each watched want, Matinee stores one listing's public details: the eBay item ID, its title, price, shipping
-cost, condition, item location (the ZIP prefix) and listing URL, and when it was checked. It stores no seller
+cost, condition, item location (the ZIP prefix) and listing URL, and when it was checked. Once a price drop has been announced it also keeps, per want, the item ID and lowest total announced, and when,
+so a listing is announced once. It stores no seller
 username or any other eBay user data, and never logs or returns any. That is why the app is exempt from eBay's
 Marketplace Account Deletion notifications.
 
@@ -74,6 +75,16 @@ To run it now, as root:
 python3 /opt/matinee/ops/check_prices.py
 tail /var/log/ops.log
 ```
+
+## 4. Getting told
+
+With `HA_PRICE_WEBHOOK_URL` set, Home Assistant is told when the cheapest listing's total is at or under the target,
+once per deal: a new listing is announced, the same listing again only when its price has dropped further, and the
+same listing at the same price the next night is not. The event, an example automation for a phone notification and
+the rule in full are in [home-assistant.md](home-assistant.md), section 8. Nothing is sent, and nothing is
+remembered as sent, while the setting is empty; a notification Home Assistant did not take is sent again by the next
+check. The webhook URL is a secret: add it to `/etc/conf.d/matinee` like the eBay settings and run
+`rc-service matinee restart`.
 
 ## How a listing is matched
 

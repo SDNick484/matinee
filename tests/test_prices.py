@@ -644,3 +644,403 @@ def test_without_ebay_the_run_skips(client, ebay, watched, monkeypatch, capsys):
 def test_nothing_watched_asks_nothing(client, ebay, monkeypatch, capsys):
     assert nightly(monkeypatch) == 0
     assert ebay.requests == [] and "nothing to check" in capsys.readouterr().out
+
+
+# ============================================================================== schema v17: want_notified
+NOTIFIED_COLUMNS = ["title_id", "item_id", "total_cents", "notified_at"]
+
+
+def notified_columns(con):
+    return [r[1] for r in con.execute("PRAGMA table_info(want_notified)")]
+
+
+def test_a_fresh_database_has_want_notified(tmp_path, monkeypatch):
+    point_app_at(monkeypatch, tmp_path, tmp_path / "fresh.db")
+    matinee.init_db()
+    con = matinee.connect()
+    assert int(matinee.SCHEMA_VERSION) >= 17
+    assert notified_columns(con) == NOTIFIED_COLUMNS            # listing details only: no seller, no title, no URL
+    con.close()
+
+
+def test_a_v1_database_migrates_to_want_notified(tmp_path, monkeypatch):
+    path = tmp_path / "v1.db"
+    old_database(path, 1).close()
+    point_app_at(monkeypatch, tmp_path, path)
+    matinee.init_db()
+    matinee.init_db()                                           # a restart on the migrated file
+    con = matinee.connect()
+    assert con.execute("SELECT v FROM meta WHERE k='schema'").fetchone()[0] == matinee.SCHEMA_VERSION
+    assert notified_columns(con) == NOTIFIED_COLUMNS
+    assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+    con.close()
+
+
+def test_a_v16_database_gets_want_notified_and_keeps_its_offers(tmp_path, monkeypatch):
+    path = tmp_path / "v16.db"
+    seed = sqlite3.connect(path)
+    seed.executescript(matinee.SCHEMA)
+    matinee.migrate(seed)
+    seed.execute("DROP TABLE want_notified")                   # as v16 left it
+    seed.execute("""INSERT INTO titles (id, tmdb_id, imdb_id, title, sort_title, search_text, year, fetched_at)
+                    VALUES (1, 155, 'tt0468569', 'The Dark Knight', 'dark knight', 'the dark knight', 2008, '2026-01-01')""")
+    seed.execute("INSERT INTO wants (title_id, wanted_format, note, target_cents) VALUES (1, '4K UHD', 'steelbook', 1500)")
+    seed.execute("INSERT INTO want_offers (title_id, item_id, listing_title, url, item_cents, shipping_cents, total_cents, "
+                 "condition, ships_from, checked_at) VALUES (1, 'v1|287721504756|0', 'The Dark Knight 4K UHD', "
+                 "'https://www.ebay.com/itm/287721504756', 999, 499, 1498, 'Good', 'ZIP 333**', '2026-12-03T04:00:00Z')")
+    seed.execute("INSERT OR REPLACE INTO meta VALUES ('schema', '16')")
+    seed.commit()
+    seed.close()
+    point_app_at(monkeypatch, tmp_path, path)
+    matinee.init_db()
+    matinee.init_db()
+    con = matinee.connect()
+    matinee.migrate(con)
+    assert con.execute("SELECT v FROM meta WHERE k='schema'").fetchone()[0] == matinee.SCHEMA_VERSION
+    assert notified_columns(con) == NOTIFIED_COLUMNS
+    assert con.execute("SELECT count(*) FROM want_notified").fetchone()[0] == 0
+    assert con.execute("SELECT total_cents FROM want_offers").fetchone()[0] == 1498
+    assert con.execute("SELECT target_cents FROM wants").fetchone()[0] == 1500
+    con.close()
+
+
+def test_a_notification_needs_a_want_is_one_per_listing_and_goes_with_the_want(tmp_path, monkeypatch):
+    point_app_at(monkeypatch, tmp_path, tmp_path / "t.db")
+    matinee.init_db()
+    con = matinee.connect()
+    con.execute("""INSERT INTO titles (id, tmdb_id, title, sort_title, search_text, year, fetched_at)
+                   VALUES (1, 155, 'The Dark Knight', 'dark knight', 'the dark knight', 2008, '2026-01-01')""")
+    con.commit()
+    with pytest.raises(sqlite3.IntegrityError):                # no want, no record
+        con.execute("INSERT INTO want_notified VALUES (1, 'v1|287721504756|0', 1498, '2026-12-03T04:00:00Z')")
+    con.rollback()
+    con.execute("INSERT INTO wants (title_id, wanted_format, target_cents) VALUES (1, '4K UHD', 1500)")
+    con.execute("INSERT INTO want_notified VALUES (1, 'v1|287721504756|0', 1498, '2026-12-03T04:00:00Z')")
+    con.execute("INSERT INTO want_notified VALUES (1, 'v1|125557276468|0', 1499, '2026-12-04T04:00:00Z')")   # two listings
+    con.commit()
+    with pytest.raises(sqlite3.IntegrityError):                # one row per want and listing
+        con.execute("INSERT INTO want_notified VALUES (1, 'v1|287721504756|0', 1400, '2026-12-05T04:00:00Z')")
+    con.rollback()
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("UPDATE want_notified SET total_cents = -1")
+    con.rollback()
+    con.execute("DELETE FROM wants WHERE title_id = 1")
+    assert con.execute("SELECT count(*) FROM want_notified").fetchone()[0] == 0
+    con.close()
+
+
+# ============================================================================== the price drop notification
+HOOK_ID = "Zq8Lm3-price-drop-secret-id"
+HOOK_URL = f"http://homeassistant.example.com:8123/api/webhook/{HOOK_ID}"
+ITEM_A, ITEM_B = "287721504756", "125557276468"                  # the two cheapest real copies in the recorded search
+
+
+class Hook:
+    """Every POST to the price webhook, decoded. `exc` makes the next calls raise; `status` is the answer."""
+
+    def __init__(self):
+        self.calls, self.exc, self.status = [], None, 200
+
+    def __len__(self):
+        return len(self.calls)
+
+    def __getitem__(self, i):
+        return self.calls[i]
+
+
+@pytest.fixture
+def hook(ebay, monkeypatch):
+    """HA_PRICE_WEBHOOK_URL set and answered by a Hook, layered over the FakeEbay."""
+    h = Hook()
+
+    def urlopen(req, timeout=None):
+        if req.full_url != HOOK_URL:
+            return ebay(req, timeout)
+        h.calls.append({"method": req.get_method(), "timeout": timeout, "body": json.loads(req.data),
+                        "headers": {k.lower(): v for k, v in req.header_items()}})
+        if h.exc is not None:
+            raise h.exc
+        if h.status >= 400:
+            raise urllib.error.HTTPError(HOOK_URL, h.status, "Home Assistant error", email.message.Message(), io.BytesIO(b""))
+        return FakeHttp(b"", h.status)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", HOOK_URL)
+    return h
+
+
+def dk_listing(item_no, price, shipping="0.00"):
+    """A copy of the recorded The Dark Knight listing "NEW ... Christian Bale" with its own item id and money."""
+    import copy
+    item = copy.deepcopy(next(i for i in listings("search-the-dark-knight-4k") if i["itemId"] == f"v1|{ITEM_B}|0"))
+    item["itemId"] = f"v1|{item_no}|0"
+    item["itemWebUrl"] = f"https://www.ebay.com/itm/{item_no}"
+    item["price"]["value"] = price
+    item["shippingOptions"][0]["shippingCost"] = {"value": shipping, "currency": "USD"}
+    return item
+
+
+@pytest.fixture
+def shelf(ebay, monkeypatch):
+    """What eBay's search answers, as a list the test changes between checks."""
+    items = []
+    monkeypatch.setattr("app.ebay_search", lambda token, title, fmt: list(items))
+    return items
+
+
+@pytest.fixture
+def target(client, dark_knight):
+    """The Dark Knight wanted on 4K UHD with a $15 target, stored without a check; returns its title id."""
+    con = matinee.db()
+    con.execute("INSERT INTO wants (title_id, wanted_format, target_cents) VALUES (?, '4K UHD', 1500)", (dark_knight,))
+    con.commit()
+    return dark_knight
+
+
+def check(tid):
+    return matinee.check_want(matinee.db(), tid)
+
+
+def notified(tid):
+    return [tuple(r) for r in matinee.db().execute(
+        "SELECT item_id, total_cents FROM want_notified WHERE title_id=? ORDER BY item_id", (tid,))]
+
+
+def test_the_first_deal_posts_one_event_with_the_listing_and_is_recorded(target, hook, shelf):
+    shelf.append(dk_listing(ITEM_A, "9.99", "3.49"))
+    offer = check(target)
+    assert offer["meets_target"] and offer["total_price"] == 13.48
+    assert len(hook) == 1
+    call = hook[0]
+    assert call["method"] == "POST" and call["headers"]["content-type"] == "application/json"
+    assert 0 < call["timeout"] <= 10
+    assert call["body"] == {
+        "event": "matinee_price_drop", "title": "The Dark Knight", "year": 2008, "title_id": target,
+        "wanted_format": "4K UHD", "target_price": 15.0, "total_price": 13.48, "item_price": 9.99,
+        "shipping_price": 3.49, "condition": offer["condition"],
+        "ships_from": offer["ships_from"], "listing_title": offer["listing_title"], "url": f"https://www.ebay.com/itm/{ITEM_A}"}
+    assert notified(target) == [(f"v1|{ITEM_A}|0", 1348)]
+
+
+def test_the_same_listing_at_the_same_price_the_next_night_does_not_post_again(target, hook, shelf):
+    shelf.append(dk_listing(ITEM_A, "9.99", "3.49"))
+    check(target)
+    check(target)
+    check(target)
+    assert len(hook) == 1
+
+
+def test_the_same_listing_dropping_further_posts_again_and_a_rise_does_not(target, hook, shelf):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    check(target)
+    shelf[:] = [dk_listing(ITEM_A, "8.99", "3.49")]                # 12.48
+    check(target)
+    assert [c["body"]["total_price"] for c in hook.calls] == [13.48, 12.48]
+    assert notified(target) == [(f"v1|{ITEM_A}|0", 1248)]
+    shelf[:] = [dk_listing(ITEM_A, "10.99", "3.49")]               # 14.48: still under the target, higher than before
+    check(target)
+    shelf[:] = [dk_listing(ITEM_A, "8.99", "3.49")]                # back to 12.48
+    check(target)
+    assert len(hook) == 2
+    assert notified(target) == [(f"v1|{ITEM_A}|0", 1248)]
+
+
+def test_a_new_listing_posts_even_at_the_same_total(target, hook, shelf):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    check(target)
+    shelf[:] = [dk_listing(ITEM_B, "9.99", "3.49")]
+    check(target)
+    assert [c["body"]["url"] for c in hook.calls] == [f"https://www.ebay.com/itm/{ITEM_A}", f"https://www.ebay.com/itm/{ITEM_B}"]
+    assert sorted(notified(target)) == sorted([(f"v1|{ITEM_A}|0", 1348), (f"v1|{ITEM_B}|0", 1348)])
+
+
+def test_a_listing_back_in_the_cheapest_spot_does_not_post_again(target, hook, shelf):
+    # two sellers trading the cheapest spot (decision 20): A, then B undercuts it, then A is the cheapest again
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    check(target)
+    shelf[:] = [dk_listing(ITEM_B, "8.00", "3.49"), dk_listing(ITEM_A, "9.99", "3.49")]
+    check(target)
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    check(target)
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49"), dk_listing(ITEM_B, "12.00", "3.49")]
+    check(target)
+    assert len(hook) == 2
+    assert [c["body"]["item_price"] for c in hook.calls] == [9.99, 8.0]
+
+
+def test_a_listing_above_the_target_posts_nothing_and_a_raised_target_posts_it(target, hook, shelf):
+    shelf[:] = [dk_listing(ITEM_A, "12.00", "4.00")]               # 16.00 against a $15 target
+    assert check(target)["meets_target"] is False
+    assert len(hook) == 0 and notified(target) == []
+    con = matinee.db()
+    con.execute("UPDATE wants SET target_cents=1700 WHERE title_id=?", (target,))
+    con.commit()
+    check(target)
+    assert len(hook) == 1 and hook[0]["body"]["target_price"] == 17.0 and hook[0]["body"]["total_price"] == 16.0
+    check(target)
+    assert len(hook) == 1
+
+
+def test_the_total_exactly_at_the_target_posts(target, hook, shelf):
+    shelf[:] = [dk_listing(ITEM_A, "11.00", "4.00")]
+    check(target)
+    assert len(hook) == 1 and hook[0]["body"]["total_price"] == hook[0]["body"]["target_price"] == 15.0
+
+
+def test_nothing_found_posts_nothing(target, hook, shelf):
+    assert check(target)["found"] is False
+    assert len(hook) == 0 and notified(target) == []
+
+
+def test_changing_the_target_or_the_format_does_not_clear_what_was_notified(client, ebay, hook, shelf, dark_knight):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    assert want(client, title_id=dark_knight, format="4K UHD", target_price=15).status_code == 201
+    assert len(hook) == 1
+    assert want(client, title_id=dark_knight, format="4K UHD", target_price=14).status_code == 200      # a new target
+    assert want(client, title_id=dark_knight, format="Blu-ray", target_price=14).status_code == 200     # a new format
+    assert want(client, title_id=dark_knight, format="4K UHD", target_price=14).status_code == 200
+    assert want(client, title_id=dark_knight, format="4K UHD", target_price=None).status_code == 200    # cleared
+    assert want(client, title_id=dark_knight, format="4K UHD", target_price=15).status_code == 200
+    assert len(hook) == 1                                          # the same listing at the same price: still one deal
+    assert notified(dark_knight) == [(f"v1|{ITEM_A}|0", 1348)]
+
+
+def test_removing_the_want_forgets_what_was_notified(client, ebay, hook, shelf, dark_knight):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert client.delete(f"/admin/api/titles/{dark_knight}/want", headers=bearer()).status_code == 200
+    assert notified(dark_knight) == []
+    want(client, title_id=dark_knight, format="4K UHD", target_price=15)       # wanted afresh: a new deal
+    assert len(hook) == 2
+
+
+def test_the_save_posts_and_the_response_does_not_say_so(client, ebay, hook, shelf, dark_knight):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    res = want(client, title_id=dark_knight, format="4K UHD", target_price=15)
+    assert res.status_code == 201 and len(hook) == 1
+    assert "notif" not in res.get_data(as_text=True).lower() and HOOK_ID not in res.get_data(as_text=True)
+
+
+# --------------------------------------------------------------------------- no webhook, a failed POST
+def test_with_no_webhook_nothing_is_sent_or_recorded_until_there_is_one(target, hook, shelf, monkeypatch):
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", "")
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    assert check(target)["meets_target"]                           # the listing still shows in the app
+    assert len(hook) == 0 and notified(target) == []
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", HOOK_URL)      # the owner sets the webhook up later
+    check(target)
+    assert len(hook) == 1 and len(notified(target)) == 1
+
+
+def test_the_watch_webhook_is_not_the_price_webhook(target, hook, shelf, monkeypatch):
+    monkeypatch.setattr("app.HA_WEBHOOK_URL", "http://homeassistant.example.com:8123/api/webhook/watch-logged-id")
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", "")
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    check(target)                                                  # an unexpected URL would reach FakeEbay and raise
+    assert len(hook) == 0 and notified(target) == []
+
+
+@pytest.mark.parametrize("exc, status, words", [
+    (urllib.error.URLError("connection refused http://homeassistant.example.com:8123/api/webhook/" + HOOK_ID), 200,
+     "failed: URLError"),
+    (TimeoutError(HOOK_URL), 200, "failed: TimeoutError"),
+    (None, 500, "answered HTTP 500"),
+    (None, 404, "answered HTTP 404"),
+    (None, 302, "answered HTTP 302"),
+])
+def test_a_failed_post_is_not_recorded_logs_the_host_only_and_is_retried(target, hook, shelf, caplog, exc, status, words):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    hook.exc, hook.status = exc, status
+    with caplog.at_level("WARNING"):
+        offer = check(target)                                      # the check itself still succeeds
+    assert offer["meets_target"] and offer["found"]
+    assert notified(target) == []
+    warnings = [r for r in caplog.records if r.getMessage().startswith("Price watch")]
+    assert len(warnings) == 1
+    text = warnings[0].getMessage()
+    assert "homeassistant.example.com" in text and words in text
+    assert HOOK_ID not in caplog.text and "webhook/" not in caplog.text
+    assert all(not r.exc_info and HOOK_ID not in str(r.args) for r in caplog.records)
+    hook.exc, hook.status = None, 200                              # Home Assistant is back: the next check sends it
+    check(target)
+    assert len(hook) == 2                                          # the failed attempt, then the one that got through
+    assert notified(target) == [(f"v1|{ITEM_A}|0", 1348)]
+    check(target)
+    assert len(notified(target)) == 1 and hook.calls[-1]["body"]["total_price"] == 13.48
+
+
+def test_a_bad_webhook_url_is_a_warning_not_an_error(target, hook, shelf, monkeypatch, caplog):
+    monkeypatch.setattr("app.HA_PRICE_WEBHOOK_URL", "not a url at all")
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    with caplog.at_level("WARNING"):
+        assert check(target)["found"]
+    assert notified(target) == [] and "not a url" not in caplog.text and "ValueError" in caplog.text
+
+
+def test_the_event_and_the_logs_carry_no_seller_zip_or_credential(target, hook, shelf, caplog):
+    item = dk_listing(ITEM_A, "9.99", "3.49")
+    item["seller"] = {"username": "disc_dealer_42", "feedbackPercentage": "99.8", "feedbackScore": 1200}
+    shelf[:] = [item]
+    with caplog.at_level("DEBUG"):
+        check(target)
+    sent = json.dumps(hook[0]["body"]) + json.dumps(hook[0]["headers"])
+    assert "disc_dealer_42" not in sent and "seller" not in sent and "feedback" not in sent
+    assert no_secrets(sent) and HOOK_ID not in sent
+    assert "disc_dealer_42" not in caplog.text and no_secrets(caplog.text)
+    assert set(hook[0]["body"]) == {"event", "title", "year", "title_id", "wanted_format", "target_price", "total_price",
+                                    "item_price", "shipping_price", "condition", "ships_from", "listing_title", "url"}
+    row = matinee.db().execute("SELECT * FROM want_notified").fetchone()
+    assert "disc_dealer_42" not in str(tuple(row))
+
+
+def test_the_webhook_url_is_never_served(client, ebay, hook, shelf, dark_knight):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    texts = [want(client, title_id=dark_knight, format="4K UHD", target_price=15).get_data(as_text=True)]
+    for url in ("/admin/api/wants", f"/admin/api/titles/{dark_knight}", "/admin/api/me", "/healthz",
+                f"/api/titles/{dark_knight}", "/api/stats"):
+        texts.append(client.get(url, headers=bearer()).get_data(as_text=True))
+    for text in texts:
+        assert HOOK_ID not in text and "webhook" not in text.lower()
+
+
+def test_an_unexpected_error_while_notifying_never_fails_the_check(target, hook, shelf, monkeypatch, caplog):
+    shelf[:] = [dk_listing(ITEM_A, "9.99", "3.49")]
+    monkeypatch.setattr("app.post_price_drop", lambda payload, log: 1 / 0)
+    with caplog.at_level("WARNING"):
+        assert check(target)["found"]
+    assert notified(target) == [] and "ZeroDivisionError" in caplog.text
+    assert offer_row(target)["item_id"] == f"v1|{ITEM_A}|0"        # the listing is stored all the same
+
+
+# --------------------------------------------------------------------------- the nightly script waits for the POST
+def test_the_nightly_run_posts_directly_and_waits_for_each_answer(client, ebay, hook, watched, monkeypatch, capsys):
+    import threading
+    started = []
+    monkeypatch.setattr(threading.Thread, "start", lambda self: started.append(self))    # a daemon thread would be lost
+    ebay.search = lambda q: "search-the-dark-knight-4k" if q.startswith("The Dark Knight") else "search-no-results"
+    assert nightly(monkeypatch) == 0
+    assert started == [] and len(hook) == 1
+    assert hook[0]["body"]["title"] == "The Dark Knight" and hook[0]["body"]["total_price"] == 14.98
+    out = capsys.readouterr()
+    assert len(out.out.strip().splitlines()) == 1 and out.err == ""      # counts only
+    assert "Art Work" not in out.out and HOOK_ID not in out.out and "homeassistant" not in out.out
+    assert nightly(monkeypatch) == 0                                     # the next night: the same deal, silently
+    assert len(hook) == 1
+
+
+def test_a_failed_post_in_the_nightly_run_is_one_warning_and_the_run_goes_on(client, ebay, hook, watched, monkeypatch, capsys, caplog):
+    hook.exc = TimeoutError(HOOK_URL)
+    ebay.search = lambda q: "search-the-dark-knight-4k" if q.startswith("The Dark Knight") else "search-no-results"
+    with caplog.at_level("WARNING"):
+        assert nightly(monkeypatch) == 0
+    out = capsys.readouterr()
+    assert "2 checked, 1 with a listing, 1 with none, 0 errors." in out.out        # the run went on to Spirited Away
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages == ["Price watch: Home Assistant (host homeassistant.example.com) failed: TimeoutError"]
+    assert HOOK_ID not in out.out + out.err + caplog.text and "webhook/" not in out.out + out.err + caplog.text
+    assert len(hook) == 1 and notified(watched["dark_knight"]) == []
+    hook.exc = None
+    assert nightly(monkeypatch) == 0                                     # retried the next night
+    assert len(hook) == 2 and len(notified(watched["dark_knight"])) == 1
+    assert nightly(monkeypatch) == 0
+    assert len(hook) == 2

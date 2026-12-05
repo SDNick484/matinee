@@ -269,6 +269,7 @@ add_setting "$CONF" HA_PLAY_WEBHOOK_URL "" "Optional Home Assistant webhook URL,
 add_setting "$CONF" EBAY_CLIENT_ID "" "eBay developer App ID (production keyset) for the wish list price check (docs/price-watch.md); empty = off"
 add_setting "$CONF" EBAY_CLIENT_SECRET "" "eBay developer Cert ID for that App ID, a secret: never logged"
 add_setting "$CONF" EBAY_SHIP_ZIP "" "Your ZIP code, so eBay can quote shipping; personal: sent to eBay only, never logged or shown"
+add_setting "$CONF" HA_PRICE_WEBHOOK_URL "" "Optional Home Assistant webhook URL, a secret: a wanted movie listed at or under its target price is POSTed to it once (docs/home-assistant.md); empty = off"
 add_setting "$CONF" WISHLIST_URL "http://127.0.0.1:8766" "Family Wish Lists app on this host: 'Add to a wish list' pushes a wanted movie there; the button shows only while it answers"
 add_setting "$CONF" WISHLIST_MOVIE_URL '"https://www.amazon.com/s?k={q}"' "Shopping search link on a pushed wish; {q} becomes the title, year and wanted format"
 # Remote MCP (matinee-mcp). MCP_HTTP_BIND must be this host's LAN address because cloudflared runs in Docker.
@@ -330,7 +331,7 @@ export HOME=/var/lib/matinee  # newer gunicorn keeps a small control socket unde
 # /etc/conf.d/matinee is root-only and the app runs as matinee, so it cannot read the file itself: tell it the
 # settings below came from that file (settings.py refuses to start beside a config it cannot read otherwise).
 MATINEE_CONF_EXPORTED=1
-export PORT DATA_DIR CF_TEAM_DOMAIN CF_AUD ADMIN_EMAILS LAN_EDIT LAN_HOSTS PUBLIC_VIEW TMDB_READ_TOKEN MATINEE_API_KEY MATINEE_READ_KEY OMDB_API_KEY ANTHROPIC_SEARCH_KEY ANTHROPIC_SEARCH_MODEL ASK_DAILY_LIMIT HA_WEBHOOK_URL HA_PLAY_WEBHOOK_URL EBAY_CLIENT_ID EBAY_CLIENT_SECRET EBAY_SHIP_ZIP WISHLIST_URL WISHLIST_MOVIE_URL MATINEE_CONF_EXPORTED
+export PORT DATA_DIR CF_TEAM_DOMAIN CF_AUD ADMIN_EMAILS LAN_EDIT LAN_HOSTS PUBLIC_VIEW TMDB_READ_TOKEN MATINEE_API_KEY MATINEE_READ_KEY OMDB_API_KEY ANTHROPIC_SEARCH_KEY ANTHROPIC_SEARCH_MODEL ASK_DAILY_LIMIT HA_WEBHOOK_URL HA_PLAY_WEBHOOK_URL EBAY_CLIENT_ID EBAY_CLIENT_SECRET EBAY_SHIP_ZIP HA_PRICE_WEBHOOK_URL WISHLIST_URL WISHLIST_MOVIE_URL MATINEE_CONF_EXPORTED
 supervisor="supervise-daemon"
 respawn_delay=5
 respawn_max=10
