@@ -7,7 +7,10 @@ from settings import IMAGE_DIR
 
 
 # ======================================================================= image cache
-IMAGES = (("poster_path", "w342", "p342"), ("poster_path", "w780", "p780"), ("backdrop_path", "w780", "b780"))
+# p185 is what the collection list loads (rows are 40 or 56 px wide); it never stands in as poster_file.
+IMAGES = (("poster_path", "w185", "p185"), ("poster_path", "w342", "p342"), ("poster_path", "w780", "p780"),
+          ("backdrop_path", "w780", "b780"))
+POSTER_TAGS = tuple(tag for col, _size, tag in IMAGES if col == "poster_path")
 
 
 def image_name(tmdb_id, tag):
@@ -21,6 +24,15 @@ def delete_images(tmdb_id):
 
 def image_url(name, fetched_at):
     return f"/images/{name}?v={urllib.parse.quote(fetched_at or '')}" if name else None
+
+
+def small_poster_url(poster_file, fetched_at):
+    """The w185 copy of a card's poster, or None: a custom cover or the w780 fallback has none, and neither does a
+    title whose small file has not been fetched yet (ops/refresh_titles.py fills those in)."""
+    if not poster_file or not poster_file.endswith("-p342.jpg"):
+        return None
+    name = poster_file.removesuffix("p342.jpg") + "p185.jpg"
+    return image_url(name, fetched_at) if (IMAGE_DIR / name).exists() else None
 
 
 # Custom covers: stored flat in IMAGE_DIR as <tmdb_id>-custom-<sha1[:10]>.<ext>, so a new upload

@@ -390,10 +390,10 @@ def test_certification_precedence():
 
 
 # ------------------------------------------------------------------- 4.4 images
-def test_images_all_three_saved_and_served():
+def test_images_all_sizes_saved_and_served():
     t = add(150540)
     files = sorted(p.name for p in matinee.IMAGE_DIR.iterdir())
-    assert files == ["150540-b780.jpg", "150540-p342.jpg", "150540-p780.jpg"]
+    assert files == ["150540-b780.jpg", "150540-p185.jpg", "150540-p342.jpg", "150540-p780.jpg"]
     assert t["poster_url"].startswith("/images/150540-p342.jpg?v=")
     assert t["poster_large_url"].startswith("/images/150540-p780.jpg?v=")
     r = c.get(t["backdrop_url"])
@@ -530,7 +530,7 @@ def test_failed_refresh_changes_nothing(monkeypatch, reason, status, text):
 
 def test_delete_title_removes_copies_and_images():
     t = add(536869, "physical", "DVD")
-    assert len(list(matinee.IMAGE_DIR.glob("536869-*"))) == 3
+    assert len(list(matinee.IMAGE_DIR.glob("536869-*"))) == 4
     assert c.delete(f"/admin/api/titles/{t['id']}").get_json()["ok"]
     assert c.get(f"/api/titles/{t['id']}").status_code == 404
     assert not list(matinee.IMAGE_DIR.glob("536869-*"))
@@ -1180,7 +1180,8 @@ def test_certification_override_validation(monkeypatch):
 
 # ------------------------------------------------------------------- Ask: schema v8 and title_cards
 CARD_KEYS = {"id", "title", "year", "poster_url", "poster_file", "formats", "has_disc", "has_digital",
-             "has_both", "added_on", "user_rating", "last_watched", "watch_count", "runtime", "certification", "copies"}
+             "has_both", "added_on", "user_rating", "last_watched", "watch_count", "runtime", "certification", "copies",
+             "poster_small_url"}
 
 
 def test_schema_v8_ask_log_idempotent():
