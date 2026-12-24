@@ -225,7 +225,7 @@ def test_migration_from_every_earlier_version(tmp_path, monkeypatch, version):
         con.execute("INSERT INTO user_ratings (title_id, rating) VALUES (1, 9.5)")
         con.execute("INSERT INTO watches (id, title_id, watched_date) VALUES (1, 1, '2026-11-07')")
     if version >= 3:
-        con.execute("INSERT INTO watches (id, title_id, watched_date, notes) VALUES (2, 1, NULL, 'girls loved it')")
+        con.execute("INSERT INTO watches (id, title_id, watched_date, notes) VALUES (2, 1, NULL, 'kids loved it')")
     if version >= 4:
         con.execute("INSERT INTO watches (id, title_id, watched_date, date_bucket) VALUES (3, 1, NULL, 'over_10_years')")
         con.execute("INSERT INTO locations (id, name) VALUES (1, 'Family Room')")

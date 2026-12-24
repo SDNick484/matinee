@@ -12,13 +12,13 @@ The feature is dormant until an editor adds the first person, so upgrading an in
 
 ## 1. Intent
 
-The recommender can say "nobody has watched this", but not "the girls haven't seen this" or "something for
+The recommender can say "nobody has watched this", but not "the kids haven't seen this" or "something for
 just the two of us". A watch has a date and a note and no record of who was on the couch. This change adds
 people and watch attendance, so the Movie Night picker, the MCP tools and Ask can pick for an audience.
 
 Example questions it must answer:
 
-- "Something the girls haven't seen, PG or under."
+- "Something the kids haven't seen, PG or under."
 - "What's next in *Harry Potter* for Alex and Riley?" (Jordan is two films ahead.)
 - "Something for us two tonight that neither of us has seen."
 - "Has Riley seen *Inside Out*?"
@@ -286,7 +286,7 @@ Editor title detail, *The Dark Knight* with one old watch and one recorded one:
 ```json
 {"id": 3, "title": "The Dark Knight", "user_rating": 9.5, "seen_by": [1, 2],
  "watches": [
-   {"id": 88, "watched_date": "2026-11-11", "date_bucket": null, "notes": "girls at Grandma's",
+   {"id": 88, "watched_date": "2026-11-11", "date_bucket": null, "notes": "kids at Grandma's",
     "attendance": "recorded", "attendees": [1, 2]},
    {"id": 12, "watched_date": "2015-06-01", "date_bucket": "over_10_years", "notes": null,
     "attendance": "assumed_adults", "attendees": [1, 2]}]}
@@ -372,13 +372,13 @@ in the same color with `--ink-2` text. Color is never the only signal: the initi
   `MatineeError("This Matinee server is too old to pick for specific people. Update Matinee.")`.
   For `get_recommendations` it also requires the `audience` echo in the response.
 - **Public mode** (no key, `/api`): the server's 400 message reaches the model as the tool error.
-- **Server instructions** gain: `"The girls" or "the kids": audience="kids". "Us two", "date night":
+- **Server instructions** gain: `Any word for the children, such as "the kids": audience="kids". "Us two", "date night":
   audience="adults". A named person: audience="Alex". After watching, pass attendees to log_watch only when
   someone was missing.`
 - **Annotations:** `list_people` is read-only and idempotent; the others keep theirs.
 - `docs/mcp-setup.md` documents the argument, the tool and the older-server refusal.
 
-### Scenario: next in the series for the twins
+### Scenario: next in the series for two of the kids
 
 Given the family owns all eight *Harry Potter* films, Jordan has seen the first four, and Alex and Riley
 have seen the first two with everyone, when the Claude app asks "what's next in Harry Potter for Alex and
@@ -392,7 +392,7 @@ same call returns *Harry Potter and the Order of the Phoenix*: the first film no
 - The hand-written schemas gain `audience` on `get_recommendations` and `unseen_by` on `search_collection`,
   and `list_people` joins the read tools (six read tools plus `show_results`). The schema-drift test keeps
   them in step with `MatineeClient`.
-- The system prompt replaces its kids' line with: `"The girls", "the kids": audience="kids"; add
+- The system prompt replaces its kids' line with: `Any word for the children, such as "the kids": audience="kids"; add
   max_cert="PG-13" unless a rating is named. "Us two": audience="adults". A named person: audience is their
   name.`
 - Ask is editor-only, so it may read attendance. Rows are still hydrated from the database by id, and they
@@ -402,11 +402,11 @@ same call returns *Harry Potter and the Order of the Phoenix*: the first film no
 - This closes the "per-person history" deferral in the Ask spec for reads. Saved threads per person stay
   deferred.
 
-### Scenario: the girls haven't seen it
+### Scenario: the kids haven't seen it
 
 Given *Toy Story 3* (G) has a recorded watch by all five, *Inside Out* (PG) has a recorded watch by Nick and
 Sam only, and *Harry Potter and the Philosopher's Stone* (PG) has a 2014 watch with no attendees, when
-an editor asks "something the girls haven't seen", the model calls
+an editor asks "something the kids haven't seen", the model calls
 `get_recommendations(mode="never_watched", audience="kids", max_cert="PG-13")`. *Toy Story 3* is left out
 (they saw it). *Inside Out* is offered. *Philosopher's Stone* is offered too: its only watch is over ten
 years old, so it counts for the adults alone.

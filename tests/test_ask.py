@@ -615,7 +615,7 @@ def test_run_tool_passes_audience(lib):
     io_id = lib.ids["inside_out"]
     fake = lib.script(resp(tool_use("get_recommendations", {"mode": "never_watched", "audience": "kids"})),
                       resp(show("Inside Out.", [io_id])))
-    body = post(lib.client, [{"q": "something the girls haven't seen"}]).get_json()
+    body = post(lib.client, [{"q": "something the kids haven't seen"}]).get_json()
     result = fake.bodies[1]["messages"][2]["content"][0]
     assert "is_error" not in result
     assert "Inside Out" in result["content"] and "Toy Story 3" not in result["content"]

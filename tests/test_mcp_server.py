@@ -1097,7 +1097,7 @@ def test_readonly_instructions_name_no_write_tool():
         assert "set_list_membership" not in text and "Watch Soon list first" in text
         assert 'audience="kids"' in text
     assert mcp_server.SERVER_INSTRUCTIONS.count("pass attendees to log_watch only when someone was missing") == 1
-    assert '"The girls" or "the kids": audience="kids". "Us two", "date night": audience="adults". ' \
+    assert 'Any word for the children, such as "the kids": audience="kids". "Us two", "date night": audience="adults". ' \
            'A named person: audience="Alex".' in mcp_server.SERVER_INSTRUCTIONS
 
 
@@ -1844,7 +1844,7 @@ def _calendar_env(test_env, monkeypatch):
     con.execute("""INSERT INTO titles (id, tmdb_id, title, sort_title, search_text, year, fetched_at)
                    VALUES (2, 10719, 'Elf', 'Elf', 'elf', 2003, '2026-01-01'),
                           (3, 578, 'Jaws', 'Jaws', 'jaws', 1975, '2026-01-01')""")
-    con.execute("INSERT INTO watches (title_id, watched_date, notes) VALUES (2, '2026-11-14', 'girls loved it'), "
+    con.execute("INSERT INTO watches (title_id, watched_date, notes) VALUES (2, '2026-11-14', 'kids loved it'), "
                 "(2, '2026-11-28', NULL)")
     con.execute("INSERT INTO watches (title_id, watched_date, date_bucket) VALUES (3, '2025-11-19', '1_2_years')")
     con.commit()
@@ -1879,7 +1879,7 @@ def test_watch_calendar_direct_sqlite(test_env, monkeypatch):
     assert client.watch_calendar("2026-11") == CALENDAR_NOV
     assert client.watch_calendar() == CALENDAR_NOV            # no month: this month
     assert client.watch_calendar("2025-11")["days"] == {}     # the bucket watch is never placed
-    assert "girls loved it" not in str(client.watch_calendar("2026-11"))
+    assert "kids loved it" not in str(client.watch_calendar("2026-11"))
 
 
 def test_watch_calendar_rest_public_and_keyed(test_env, monkeypatch):

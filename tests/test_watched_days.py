@@ -10,7 +10,7 @@ import pytest
 import watched_days
 from app import app, db, init_db
 
-NOTE = "girls loved it"
+NOTE = "kids loved it"
 API_KEY = "test-write-key-0123456789"
 NOV_19 = dt.date(2026, 11, 19)
 BAD_MONTH = {"error": "month must look like 2026-11"}

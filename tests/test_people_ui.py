@@ -25,7 +25,7 @@ TITLE = {
     "id": 1, "title": "The Dark Knight", "year": 2008, "runtime": 152, "user_rating": 9.5, "seen_by": [1, 2],
     "genres": [], "copies": [], "watch_count": 2, "last_watched": "2026-11-11",
     "watches": [
-        {"id": 88, "watched_date": "2026-11-11", "date_bucket": None, "notes": "girls at Grandma's",
+        {"id": 88, "watched_date": "2026-11-11", "date_bucket": None, "notes": "kids at Grandma's",
          "attendance": "recorded", "attendees": [1, 2]},
         {"id": 12, "watched_date": "2015-06-01", "date_bucket": "over_10_years", "notes": None,
          "attendance": "assumed_adults", "attendees": [1, 2]},

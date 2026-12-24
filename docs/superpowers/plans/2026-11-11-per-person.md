@@ -382,4 +382,4 @@ def test_people_code_has_no_browser_storage(): ...       # people.js has no loca
   3. Movie Night → Kids → Never Watched offers only films none of the kids has seen; switching to Adults changes the pick.
   4. Grid → Watched → "Who watched: unknown" lists the old watches still to resolve.
   5. In a private tab (not signed in), a title page shows dates only, and `https://movies.example.com/api/people` is 404.
-  6. From the Claude app: "what's something the girls haven't seen?" calls `get_recommendations` with `audience="kids"`.
+  6. From the Claude app: "what's something the kids haven't seen?" calls `get_recommendations` with `audience="kids"`.

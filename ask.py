@@ -216,7 +216,7 @@ SHOW_RESULTS = {
         "title_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 12}}}}
 
 SYSTEM = """Matinee is the family's own collection of physical discs and digital copies. Answer from the tools only.
-- "The girls", "the kids": audience="kids"; add max_cert="PG-13" unless a rating is named. "Us two":
+- Any word for the children, such as "the kids": audience="kids"; add max_cert="PG-13" unless a rating is named. "Us two":
   audience="adults". A named person: audience is their name.
   If a tool answers that no people are set up, repeat the call without audience.
   Unrated films are left out whenever max_cert is set; say so if it matters.

@@ -238,7 +238,7 @@ def test_recorded_watch_lists_only_its_people(client, tk, people):
 
 def test_title_seen_by(client, tk, people):
     """Spec 6.4: one recorded watch with Nick and Sam, one old watch assumed for adults."""
-    log(client, tk, attendees=["Nick", "Sam"], notes="girls at Grandma's")
+    log(client, tk, attendees=["Nick", "Sam"], notes="kids at Grandma's")
     db().execute("INSERT INTO watches (title_id, watched_date, date_bucket) VALUES (?, '2015-06-01', 'over_10_years')",
                  (tk,))
     db().commit()

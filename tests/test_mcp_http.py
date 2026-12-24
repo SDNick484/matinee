@@ -35,7 +35,7 @@ import mcp_server
 
 KEY = "test-matinee-api-key-0123456789"
 READ = "test-matinee-read-key-9876543210"
-NOTE = "girls loved it"
+NOTE = "kids loved it"
 AUD = "aud-tag-matinee"
 TEAM = "nick.cloudflareaccess.com"
 EMAIL = "nick@example.com"

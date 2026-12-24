@@ -308,7 +308,7 @@ The server instructions map common requests to calls, so most phrasings work wit
 | "Kids' night, nothing above PG" | `get_recommendations(max_cert="PG")` |
 | "Date night" / "just us two" | `get_recommendations(audience="adults")` |
 | "What's next in Harry Potter for Alex and Riley?" | `get_recommendations(mode="next_in_franchise", audience="Alex,Riley")` |
-| "Which of our movies have the girls not seen?" | `search_collection(unseen_by="kids")` |
+| "Which of our movies have the kids not seen?" | `search_collection(unseen_by="kids")` |
 | "What's next in Harry Potter?" | `get_recommendations(mode="next_in_franchise")`, then keep the result whose `collection_name` is the Harry Potter collection |
 | "Let's start a new series" | `get_recommendations(mode="start_franchise")` |
 | "Something quick, and it has to be a disc" | `get_recommendations(mode="quick_picks", medium="physical")` |

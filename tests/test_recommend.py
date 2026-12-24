@@ -536,8 +536,8 @@ def test_next_in_franchise_per_audience(con):
         _watch(con, tid, _ago(400), who=EVERYONE, ids=ids)
     for tid in hp[2:4]:
         _watch(con, tid, _ago(100), who=("Jordan",), ids=ids)
-    twins = _aud(con, "next_in_franchise", "Alex,Riley")
-    assert [(r["title"], r["seen_by"], r["reason"]) for r in twins["results"]] == [
+    pair = _aud(con, "next_in_franchise", "Alex,Riley")
+    assert [(r["title"], r["seen_by"], r["reason"]) for r in pair["results"]] == [
         ("Harry Potter and the Prisoner of Azkaban", ["Jordan"],
          "Harry Potter Collection · Next after Harry Potter and the Chamber of Secrets")]
     kids = _aud(con, "next_in_franchise", "kids")

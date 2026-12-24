@@ -1,6 +1,6 @@
 """Watch notes are editor-only; ratings, watch dates and counts stay public.
 
-Scenario: The Dark Knight (TMDB 155), rating 9.5, one watch on 2026-11-07 with the note "girls loved it".
+Scenario: The Dark Knight (TMDB 155), rating 9.5, one watch on 2026-11-07 with the note "kids loved it".
 """
 import re
 from pathlib import Path
@@ -10,7 +10,7 @@ import pytest
 from app import app, db, init_db
 from conftest import seed_title
 
-NOTE = "girls loved it"
+NOTE = "kids loved it"
 API_KEY = "test-write-key-0123456789"
 
 

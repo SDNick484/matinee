@@ -13,7 +13,7 @@ public), and finding F5 of `.superpowers/review/2026-11-08-spec-reconciliation.m
 
 ## 1. Intent
 
-Watch notes are family diary entries ("girls loved it", "Grandma fell asleep halfway"). They should be visible
+Watch notes are family diary entries ("kids loved it", "Grandma fell asleep halfway"). They should be visible
 to editors and to the family's own assistant, not to anyone with the public URL. Ratings are agreed by the family
 together and stay public.
 
@@ -43,7 +43,7 @@ tools (including notes and `search_tmdb`) without holding a write credential.
 ## 2. What is public today, and after (audit of every `/api` response)
 
 Seeded as in §8: *The Dark Knight* (TMDB 155), rating 9.5, one watch on 2026-11-07 with the note
-"girls loved it".
+"kids loved it".
 
 | Public response | Watch data in it today | Notes? | After |
 |---|---|---|---|
@@ -83,7 +83,7 @@ Authorization: Bearer <MATINEE_READ_KEY>
 ```
 ```json
 {"title": "The Dark Knight", "user_rating": 9.5,
- "watches": [{"id": 1, "watched_date": "2026-11-07", "notes": "girls loved it", "date_bucket": null,
+ "watches": [{"id": 1, "watched_date": "2026-11-07", "notes": "kids loved it", "date_bucket": null,
               "created_at": "2026-11-07 20:41:03"}], "...": "..."}
 ```
 
@@ -196,7 +196,7 @@ installer run; nothing else changes until then (§9).
 ## 8. Tests (no live network)
 
 Scenario: *The Dark Knight* (fixture 155) via `seed_title`, rating 9.5, one watch on 2026-11-07 with the note
-"girls loved it".
+"kids loved it".
 
 | File | Cases |
 |---|---|

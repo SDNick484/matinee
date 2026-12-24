@@ -198,7 +198,7 @@ still allowed. So a missed `esc()` on TMDB or user text can no longer run script
    - The public path `/` and `/api/*` remain accessible without signing in.
 
 **What the public sees.** With `PUBLIC_VIEW=1`, `/` and `/api` show titles, copies, shelves, the family's ratings,
-and when each title was watched and how often. Watch notes ("girls loved it") are editor-only: they appear at
+and when each title was watched and how often. Watch notes ("kids loved it") are editor-only: they appear at
 `/admin` and `/admin/api`, never on `/api`. A copy's `edition` is public; its `added_by`, `code_status`, `purchased_on`, `price_cents`, `youtube_id` and `fandango_id` are editor-only as well, and so is the `code=unredeemed` grid filter (a public request that names it gets a 400). `PUBLIC_VIEW=0` hides
 everything behind `/admin`.
 
