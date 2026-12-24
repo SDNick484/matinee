@@ -3,6 +3,7 @@ import { api, centsToDollars, closeFilterPopovers, dollarsToCents, esc, FORMATS,
 import { icon } from "./icons.js";
 import { navigate } from "./router.js";
 import { renderDetail } from "./detail.js";
+import { isNavOpen, setNavOpen } from "./shell.js";
 import { resumeBarcodeScanner } from "./add.js";
 import { openWantModal } from "./wishlist.js";
 import { closeModals, onModalClose, openModal } from "./modal.js";
@@ -736,7 +737,7 @@ import { closeModals, onModalClose, openModal } from "./modal.js";
     escapeLeavesTitle = state.route?.path === "/t/:id"
       && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)
       && !["input", "textarea", "select"].includes(tag)
-      && !document.querySelector("#modal-root > *, .modal-overlay, .filter-popover.open");
+      && !document.querySelector("#modal-root > *, .modal-overlay, .filter-popover.open, .nav-open");
   }, true);
 
   // Close filter popovers on Escape key, or navigate adjacent movies on ArrowLeft/ArrowRight. An open modal takes the
@@ -749,6 +750,10 @@ import { closeModals, onModalClose, openModal } from "./modal.js";
         return;
       }
       closeFilterPopovers();
+      if (isNavOpen()) {
+        setNavOpen(false);
+        document.getElementById("btn-nav")?.focus();
+      }
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (state.route.path === "/t/:id") {
@@ -756,6 +761,7 @@ import { closeModals, onModalClose, openModal } from "./modal.js";
         if (activeTag === "input" || activeTag === "textarea" || activeTag === "select") return;
         const modalRoot = document.getElementById("modal-root");
         if (modalRoot && modalRoot.children.length > 0) return;
+        if (document.querySelector(".filter-popover.open, .nav-open")) return;
 
         if (e.key === "ArrowLeft") {
           const prevBtn = document.getElementById("btn-prev-movie");

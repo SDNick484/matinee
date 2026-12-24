@@ -20,7 +20,7 @@ import { icon } from "./icons.js";
       <div class="settings-stack">
             <!-- Add New Location Form -->
             <form id="add-location-form" style="display:flex;flex-direction:column;gap:var(--s3);padding:var(--s3);background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-sm)">
-              <div style="font-weight:600;font-size:var(--fs-sm)">Add New Shelf / Location</div>
+              <div style="font-weight:500;font-size:var(--fs-sm)">Add New Shelf / Location</div>
               <div class="loc-form-grid">
                 <div class="form-group">
                   <label class="form-label" style="font-size:var(--fs-xs)">Name</label>
@@ -41,7 +41,7 @@ import { icon } from "./icons.js";
 
             <!-- Locations Tree List -->
             <div>
-              <div style="font-weight:600;font-size:var(--fs-sm);margin-bottom:var(--s2)">Existing Locations (${locations.length})</div>
+              <div style="font-weight:500;font-size:var(--fs-sm);margin-bottom:var(--s2)">Existing Locations (${locations.length})</div>
               ${
                 locations.length === 0
                   ? `<div style="text-align:center;padding:var(--s4);color:var(--ink-3);font-size:var(--fs-sm)">No physical locations configured yet. Add one above!</div>`

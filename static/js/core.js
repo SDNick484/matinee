@@ -42,6 +42,7 @@
       sort: "title",
       scrollY: 0,
       lastHash: "#/",
+      query: new URLSearchParams(),   // the list's own filters: they outlive the route while a title is open beside it
       titles: null,
       facets: null,
       loaded: false,
@@ -76,14 +77,66 @@
       .replace(/'/g, "&#39;");
   }
 
-  // Closes every open filter popover (and forgets which one was open, so a rebuilt toolbar does not reopen it).
+  // ================================================================= Menus
+  // A .filter-popover holds a button and its .popover-menu. The menu goes in the browser's top layer (popover="manual"),
+  // so no pane or scroller clips it: beside its button on a wide screen, a sheet at the foot of a phone (the CSS).
+  const sheetQuery = window.matchMedia("(max-width: 767.98px)");
+
+  function placeMenu(popover) {
+    const menu = popover.querySelector(".popover-menu");
+    if (!menu) return;
+    ["left", "top", "maxHeight"].forEach((k) => { menu.style[k] = ""; });
+    if (sheetQuery.matches) return;
+    const at = popover.getBoundingClientRect();
+    const gap = 6;
+    const edge = 8;
+    const below = window.innerHeight - at.bottom - gap - edge;
+    const above = at.top - gap - edge;
+    const up = menu.offsetHeight > below && above > below;
+    menu.style.maxHeight = `${Math.max(120, Math.min(480, up ? above : below))}px`;
+    menu.style.left = `${Math.max(edge, Math.min(at.left, document.documentElement.clientWidth - menu.offsetWidth - edge))}px`;
+    menu.style.top = `${up ? at.top - gap - menu.offsetHeight : at.bottom + gap}px`;
+  }
+
+  // `again`: the same menu after a choice in it rebuilt the toolbar, so it is there at once instead of sliding in.
+  function openPopover(popover, { again = false } = {}) {
+    popover.classList.toggle("is-again", again);
+    popover.classList.add("open");
+    popover.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
+    const menu = popover.querySelector(".popover-menu");
+    if (menu && menu.showPopover && !menu.matches(":popover-open")) menu.showPopover();
+    placeMenu(popover);
+  }
+
+  // Closes every open filter popover (and forgets which one was open, so a rebuilt toolbar does not reopen it). Focus
+  // that was in the menu goes back to its button.
   function closeFilterPopovers() {
     state.openPopoverId = null;
     document.querySelectorAll(".filter-popover.open").forEach((p) => {
+      const btn = p.querySelector("[aria-expanded]");
+      const menu = p.querySelector(".popover-menu");
+      const hadFocus = menu && menu.contains(document.activeElement);
       p.classList.remove("open");
-      p.querySelector(".filter-btn")?.setAttribute("aria-expanded", "false");
+      btn?.setAttribute("aria-expanded", "false");
+      if (menu && menu.hidePopover && menu.matches(":popover-open")) menu.hidePopover();
+      if (hadFocus) btn?.focus({ preventScroll: true });
     });
   }
+
+  const replaceOpenMenu = () => document.querySelectorAll(".filter-popover.open").forEach(placeMenu);
+  window.addEventListener("resize", replaceOpenMenu);
+  document.addEventListener("scroll", (e) => {
+    if (!(e.target instanceof Element && e.target.closest(".popover-menu"))) replaceOpenMenu();
+  }, true);
+  // Over a phone's sheet, a tap outside only closes the sheet: it never reaches the row under the dimmed page.
+  document.addEventListener("click", (e) => {
+    const open = sheetQuery.matches && document.querySelector(".filter-popover.open");
+    if (!open || !(e.target instanceof Element)) return;
+    if (open.contains(e.target) && !e.target.closest("[data-close-menu]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeFilterPopovers();
+  }, true);
 
   // Inline handlers are not used (they would evaluate title text as script). Markup carries data attributes instead,
   // and one capture-phase listener on the document handles them (an <img> error does not bubble).
@@ -111,14 +164,28 @@
   });
 
   let toastTimer = null;
-  function toast(msg, duration = 4000) {
+  // `action` is {label, run}: a button in the message (Undo). It stays up longer, and a tap runs it once.
+  function toast(msg, duration = 4000, action = null) {
     const el = document.getElementById("toast");
     if (!el) return;
     el.textContent = msg;
+    if (action) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "toast-action";
+      btn.textContent = action.label;
+      btn.addEventListener("click", () => {
+        el.classList.remove("show");
+        btn.remove();
+        action.run();
+      });
+      el.append(" ", btn);
+    }
     el.classList.add("show");
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       el.classList.remove("show");
+      el.querySelector(".toast-action")?.remove();   // nothing left to tab to
     }, duration);
   }
 
@@ -136,7 +203,9 @@
     if (!isAdmin) return certBadgeHtml(title);
     const opts = [`<option value="">TMDB (${esc(title.certification_tmdb || "none")})</option>`]
       .concat(CERT_CHOICES.map(c => `<option value="${c}"${title.certification_override === c ? " selected" : ""}>${c}</option>`));
-    return `${certBadgeHtml(title)} <select class="cert-override" id="cert-override" aria-label="Certification">${opts.join("")}</select>`;
+    // The select lies over the badge: a tap on the certification opens the choices.
+    const badge = certBadgeHtml(title) || `<span class="cert-badge">Not rated</span>`;
+    return `<span class="cert-pick">${badge}<select class="cert-override" id="cert-override" aria-label="Certification">${opts.join("")}</select></span>`;
   }
 
   async function api(path, opts = {}) {
@@ -171,7 +240,17 @@
       throw err;
     }
 
-    return await res.json();
+    const answer = await res.json();
+    if (opts.method && opts.method !== "GET" && /\/api\/(titles|copies|locations|lists)\b/.test(path)) announceChange();
+    return answer;
+  }
+
+  // Something in the collection was changed, from whatever page: the list (grid.js) and the places in the rail
+  // (shell.js) bring themselves up to date. Two writes in a row are announced once.
+  let changeTimer = null;
+  function announceChange() {
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => window.dispatchEvent(new Event("matinee:changed")), 30);
   }
 
   // Money is stored as whole cents and typed as dollars. "24.99", "$24.99" and "1,499" give 2499 and 149900; blank
@@ -249,6 +328,8 @@
   async function whileBusy(buttons, fn, done) {
     const list = [].concat(buttons).filter(Boolean);
     if (list.some((b) => b.dataset.busy)) return undefined;
+    const focused = list.find((b) => b === document.activeElement);   // a disabled button loses focus
+    if (focused) focused.dataset.hadFocus = "1";
     list.forEach((b) => {
       b.dataset.busy = "1";
       b.disabled = true;
@@ -262,11 +343,15 @@
         b.removeAttribute("aria-busy");
         b.disabled = false;
       });
+      if (focused) {
+        delete focused.dataset.hadFocus;
+        if (focused.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
+      }
       if (done) done();
     }
   }
 
 export {
   api, centsToDollars, certSlotHtml, closeFilterPopovers, dollarsToCents, esc, exportHref, formatRuntime, FORMATS, getChipClass, isAdmin, SERVICES, state,
-  redrawIfCurrent, TMDB_IMG_THUMB, toast, whileBusy, writeThenRedraw
+  openPopover, redrawIfCurrent, TMDB_IMG_THUMB, toast, whileBusy, writeThenRedraw
 };

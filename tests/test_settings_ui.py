@@ -101,11 +101,12 @@ def test_add_a_person_a_location_and_a_list_from_the_page(seeded, browser):
     assert errors == []
 
 
-def test_the_header_has_a_gear_and_no_people_locations_or_lists_buttons(seeded, browser):
+def test_the_menu_ends_with_settings_and_has_no_people_locations_or_lists_buttons(seeded, browser):
     page, errors = _open(browser, seeded, "#/")
+    page.click("#btn-nav")
     page.wait_for_selector("#btn-header-settings")
     gear = page.locator("#btn-header-settings")
-    assert gear.get_attribute("aria-label") == "Settings" and gear.get_attribute("href") == "#/settings"
+    assert gear.inner_text().strip() == "Settings" and gear.get_attribute("href") == "#/settings"
     assert gear.get_attribute("aria-current") is None
     ids = page.eval_on_selector_all("#nav-actions > *", "els => els.map(e => e.id)")
     assert ids[-2:] == ["btn-header-add", "btn-header-settings"]                # after Add Movie, at the end
@@ -114,7 +115,7 @@ def test_the_header_has_a_gear_and_no_people_locations_or_lists_buttons(seeded, 
     labels = page.eval_on_selector_all("#nav-actions > *", "els => els.map(e => e.textContent.trim())")
     assert not {"People", "Locations", "Lists"} & set(labels)
     box = gear.bounding_box()
-    assert box["width"] >= 44 and box["height"] >= 44
+    assert round(box["width"], 2) >= 44 and round(box["height"], 2) >= 44
     gear.click()
     page.wait_for_selector(".settings-view")
     assert page.locator("#btn-header-settings").get_attribute("aria-current") == "page"

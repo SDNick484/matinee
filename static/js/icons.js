@@ -1,10 +1,22 @@
-// Matinee — inline SVG icons, chip icons, watch-date and copy labels.
+// Matinee — inline SVG icons, chip icons, watch-date labels.
 
   // ================================================================= Icons
   // Inline SVG icons (24×24, stroke = currentColor). Color emoji (U+1F4BF disc, U+1F3B2 dice, ...)
   // depend on the viewer's OS having a color-emoji font; without one (e.g. a
   // Linux desktop without Noto Color Emoji) they render as empty boxes.
   const ICONS = {
+    chev: '<path d="m6 9 6 6 6-6"/>',
+    left: '<path d="m15 18-6-6 6-6"/>',
+    right: '<path d="m9 18 6-6-6-6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    more: '<circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/>',
+    rows: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    posters: '<rect x="4" y="4" width="6" height="16" rx="1"/><rect x="14" y="4" width="6" height="16" rx="1"/>',
+    bars: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+    tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1"/>',
+    refresh: '<path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/>',
+    signin: '<path d="M14 4h5v16h-5M10 16l4-4-4-4M14 12H4"/>',
     disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',
     cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .4-7.98A6 6 0 0 0 6.3 9.3 4.6 4.6 0 0 0 7 18.5z"/>',
     dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/>',
@@ -46,13 +58,6 @@
       return icon("cloud");
     }
     return "";
-  }
-
-  function formatCopyLabel(copy) {
-    if (copy.kind === "digital") {
-      return `${copy.format}${copy.service ? " · " + copy.service : ""}`;
-    }
-    return copy.format;
   }
 
   const BUCKET_LABELS = {
@@ -104,6 +109,6 @@
   }
 
 export {
-  BUCKET_LABELS, formatCopyLabel, formatLastWatched, formatReadableDate, formatRelativeDate, getChipIcon,
+  BUCKET_LABELS, formatLastWatched, formatReadableDate, formatRelativeDate, getChipIcon,
   icon
 };

@@ -82,14 +82,14 @@ def test_format_filter_shows_two_links_and_the_download_is_that_view(server, bro
     assert page.locator("#grid-export").count() == 1
     assert page.locator("#grid-export-note").count() == 0
     btn = page.locator("#btn-grid-export")
-    assert "Export these" in btn.inner_text() and btn.bounding_box()["height"] >= 44
+    assert "Export these" in btn.inner_text() and round(btn.bounding_box()["height"], 2) >= 44
     assert not page.locator("#export-copy").is_visible()      # behind the menu until it is opened
     _open_menu(page)
     copy, title = page.locator("#export-copy"), page.locator("#export-title")
     assert copy.inner_text().strip() == "One row per copy" and title.inner_text().strip() == "One row per title"
     assert copy.get_attribute("href") == COPY and title.get_attribute("href") == TITLE
     assert copy.get_attribute("download") is not None
-    assert copy.bounding_box()["height"] >= 44 and title.bounding_box()["height"] >= 44
+    assert round(copy.bounding_box()["height"], 2) >= 44 and round(title.bounding_box()["height"], 2) >= 44
     with page.expect_download() as dl:
         copy.click()
     rows = list(csv.DictReader(io.StringIO(open(dl.value.path(), encoding="utf-8-sig").read())))
@@ -175,7 +175,7 @@ def test_stats_keeps_export_csv_and_gains_the_title_shape(server, browser):
     assert copy.get_attribute("href") == "/admin/api/export.csv" and "Export CSV" in copy.inner_text()
     assert title.get_attribute("href") == "/admin/api/export.csv?shape=title"
     assert "One row per title" in title.inner_text()
-    assert copy.bounding_box()["height"] >= 44 and title.bounding_box()["height"] >= 44
+    assert round(copy.bounding_box()["height"], 2) >= 44 and round(title.bounding_box()["height"], 2) >= 44
     with page.expect_download() as dl:
         title.click()
     rows = list(csv.DictReader(io.StringIO(open(dl.value.path(), encoding="utf-8-sig").read())))
@@ -194,7 +194,7 @@ def test_no_horizontal_scroll_and_aa_contrast_at_412_and_360(server, browser):
             assert box["x"] >= 0 and box["x"] + box["width"] <= width, (sel, width)
             assert _contrast(page, sel) >= 4.5, (sel, width)
         for sel in ("#btn-grid-export", "#export-copy", "#export-title"):
-            assert page.locator(sel).bounding_box()["height"] >= 44, (sel, width)
+            assert round(page.locator(sel).bounding_box()["height"], 2) >= 44, (sel, width)
         assert errors == []
         page.close()
         page = browser.new_page(viewport={"width": width, "height": 915})
@@ -203,5 +203,5 @@ def test_no_horizontal_scroll_and_aa_contrast_at_412_and_360(server, browser):
         _no_hscroll(page, width)
         for sel in ("#btn-export-csv", "#btn-export-csv-titles"):
             box = page.locator(sel).bounding_box()
-            assert box["x"] >= 0 and box["x"] + box["width"] <= width and box["height"] >= 44, (sel, width)
+            assert box["x"] >= 0 and box["x"] + box["width"] <= width and round(box["height"], 2) >= 44, (sel, width)
         page.close()

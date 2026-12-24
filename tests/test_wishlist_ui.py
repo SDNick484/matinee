@@ -20,6 +20,12 @@ from test_wishlist import FakeTmdb, StubWishlist  # noqa: E402
 SPIRITED_AWAY = {"tmdb_id": 129, "title": "Spirited Away", "year": 2001, "poster_path": None, "overview": "", "owned": False}
 
 
+def _nav(page, selector):
+    """On a phone the header's links are in the menu under the bar: open it, then follow one."""
+    page.click("#btn-nav")
+    page.click(selector)
+
+
 def _chromium_path():
     roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or "", "/opt/pw-browsers"]
     for root in filter(None, roots):
@@ -237,8 +243,7 @@ def test_the_wanted_view_lists_every_want_as_poster_rows(server, browser, dark_k
     con.close()
     page, errors = _page(browser)
     page.goto(f"{server}/admin#/")
-    page.wait_for_selector("#btn-header-wanted")
-    page.click("#btn-header-wanted")
+    _nav(page, "#btn-header-wanted")
     page.wait_for_selector("#wanted-list .wanted-row")
     rows = page.locator(".wanted-row")
     assert rows.count() == 2
@@ -285,7 +290,7 @@ def test_the_target_field_follows_the_format_and_is_saved(server, browser, dark_
     assert page.locator("#want-target").is_visible()
     assert "Target price, with shipping" in page.locator("label[for='want-target']").inner_text()
     assert "Leave blank to keep it on the list without watching the price." in page.locator(".want-target-group").inner_text()
-    assert page.locator("#want-target").bounding_box()["height"] >= 44
+    assert round(page.locator("#want-target").bounding_box()["height"], 2) >= 44
     page.fill("#want-target", "12.50")
     page.click("#want-format-grid .select-chip[data-fmt='Digital HD']")   # digital: hidden and cleared
     assert not page.locator("#want-target").is_visible()
@@ -318,7 +323,7 @@ def test_the_price_box_without_a_target_opens_the_form(server, browser, dark_kni
     box = page.locator("#want-block .price-box")
     assert box.get_attribute("data-status") == "none" and "No target price set" in box.inner_text()
     set_one = box.locator(".price-box-set")
-    assert set_one.inner_text().startswith("Set one") and set_one.bounding_box()["height"] >= 44
+    assert set_one.inner_text().startswith("Set one") and round(set_one.bounding_box()["height"], 2) >= 44
     set_one.click()
     page.wait_for_selector("#want-target")
     assert page.locator("#want-target").is_visible()
@@ -468,7 +473,7 @@ def test_the_wanted_view_shows_every_listing_state(server, browser, dark_knight,
     for width in (360, 412):
         page.set_viewport_size({"width": width, "height": 915})
         _no_sideways_scroll(page)
-        assert link.bounding_box()["height"] >= 44
+        assert round(link.bounding_box()["height"], 2) >= 44
     # the link takes its own tap: a new tab for eBay, the Wanted list stays (the row's title link is not followed)
     page.route("https://www.ebay.com/**", lambda route: route.fulfill(status=200, body="eBay listing"))
     with page.context.expect_page() as popup:

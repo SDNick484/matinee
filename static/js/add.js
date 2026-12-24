@@ -138,7 +138,7 @@ import { openModal } from "./modal.js";
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
             Back to collection
           </a>
-          <h1 style="font-size:var(--fs-xl);font-weight:800;margin-top:var(--s2)">Add Movies</h1>
+          <h1 style="font-size:var(--fs-xl);font-weight:500;margin-top:var(--s2)">Add Movies</h1>
         </div>
 
         <div class="scanner-tabs">
@@ -360,7 +360,7 @@ import { openModal } from "./modal.js";
                 <div style="display:flex;gap:var(--s3);align-items:center;padding:var(--s2);border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg)">
                   ${m.thumb ? `<img src="${esc(m.thumb)}" style="width:40px;height:60px;border-radius:4px;object-fit:cover;flex-shrink:0" alt="">` : '<div style="width:40px;height:60px;background:var(--card);border-radius:4px;flex-shrink:0"></div>'}
                   <div style="flex:1;min-width:0">
-                    <div style="font-weight:700;font-size:var(--fs-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.title)}</div>
+                    <div style="font-weight:500;font-size:var(--fs-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.title)}</div>
                     <div style="font-size:var(--fs-xs);color:var(--ink-2)">${m.year || ""} ${m.already_owned ? `<span style="color:var(--amber);margin-left:4px">${icon("warn")} Owned: ${esc(m.owned_summary || "")}</span>` : ""}</div>
                   </div>
                   <button type="button" class="btn btn-sm btn-select-candidate" data-idx="${idx}">
@@ -461,7 +461,7 @@ import { openModal } from "./modal.js";
             return `
               <div style="padding:var(--s2);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;opacity:0.6">
                 <div>
-                  <div style="font-weight:600;font-size:var(--fs-sm)">UPC: ${esc(item.upc)}</div>
+                  <div style="font-weight:500;font-size:var(--fs-sm)">UPC: ${esc(item.upc)}</div>
                   <div style="font-size:var(--fs-xs);color:var(--accent-text)">${esc(item.error)}</div>
                 </div>
               </div>
@@ -474,7 +474,7 @@ import { openModal } from "./modal.js";
               <input type="checkbox" class="batch-chk" data-idx="${idx}" checked style="width:18px;height:18px">
               ${movie.thumb ? `<img src="${esc(movie.thumb)}" style="width:36px;height:54px;border-radius:4px;object-fit:cover" alt="">` : ""}
               <div style="flex:1">
-                <div style="font-weight:700;font-size:var(--fs-sm)">${esc(movie.title)} <span style="font-weight:400;color:var(--ink-2)">(${movie.year || ""})</span></div>
+                <div style="font-weight:500;font-size:var(--fs-sm)">${esc(movie.title)} <span style="font-weight:500;color:var(--ink-2)">(${movie.year || ""})</span></div>
                 <div style="font-size:var(--fs-xs);color:var(--ink-2)"><span class="chip k4" style="height:18px;font-size:10px">${esc(d.format_hint)}</span> ${d.already_owned ? `<span style="color:var(--amber);margin-left:6px">${icon("warn")} Owned: ${esc(d.owned_summary)}</span>` : ""}</div>
               </div>
             </div>

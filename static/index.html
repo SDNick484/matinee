@@ -19,7 +19,8 @@
       <a href="#/" class="brand" id="brand-link">
         <span>Matinee</span>
       </a>
-      <nav class="nav-actions" id="nav-actions">
+      <button type="button" class="nav-toggle" id="btn-nav" aria-expanded="false" aria-controls="nav-actions" aria-label="Menu"><span></span><span></span></button>
+      <nav class="nav-actions" id="nav-actions" aria-label="Main">
         <!-- Rendered by static/js/router.js based on admin status / route -->
       </nav>
     </div>
@@ -27,13 +28,20 @@
 
   <div id="offline-line" class="offline-line" role="status" hidden></div>
 
-  <main id="view" role="main">
-    <div style="text-align:center;padding:48px 16px;color:var(--ink-2)">Loading collection…</div>
+  <main id="panes">
+    <section id="browse" aria-label="Collection" hidden></section>
+    <div id="view">
+      <div class="page-loading">Loading collection…</div>
+    </div>
   </main>
+
+  <div id="dock" class="dock" hidden>
+    <button type="button" class="btn" id="btn-dock-movie-night">Movie Night</button>
+  </div>
 
   <div id="modal-root"></div>
 
-  <footer class="site-footer">
+  <footer class="site-footer" id="site-footer">
     <div id="footer-links">
       <a href="#/">Collection</a> &nbsp;·&nbsp;
       <a href="#/calendar">Calendar</a> &nbsp;·&nbsp;

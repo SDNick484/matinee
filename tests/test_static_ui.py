@@ -95,21 +95,15 @@ def test_location_rows_wrap():
     assert "min-width: 0" in _rule(".location-row-main")
 
 
-# --- Enhancement: horizontally scrolling header admin bar -------------------
+# --- The header: a bar with a menu on a phone, a rail from 1100 px ---------------------------------
 
-def test_nav_actions_is_a_scroll_row():
+def test_header_menu_opens_under_the_bar_and_is_a_rail_on_a_wide_screen():
     decl = _rule(".nav-actions")
-    for prop in ("flex-wrap: nowrap", "overflow-x: auto", "min-width: 0",
-                 "scroll-snap-type: x proximity", "overscroll-behavior-x: contain",
-                 "scrollbar-width: none"):
+    for prop in ("position: absolute", "top: 100%", "display: none", "overflow-y: auto"):
         assert prop in decl, f".nav-actions missing {prop!r}"
-    assert ".nav-actions::-webkit-scrollbar" in CSS
-    assert ".nav-actions.has-more" in CSS
-
-
-def test_nav_actions_scroll_binding_exists():
-    assert "function bindScrollRow(" in JS
-    assert "scrollIntoView({ inline: \"center\", block: \"nearest\" })" in JS
+    assert re.search(r"\.nav-open \.nav-actions\s*\{\s*display: flex", CSS)
+    # a filter on the header would make it the menu's containing block and clip it
+    assert "backdrop-filter" not in _rule(".site-header")
 
 
 def test_header_top_padding_has_a_floor():
@@ -137,10 +131,11 @@ def test_icon_set_covers_the_ui():
     assert re.search(r"(?m)^\.ico\s*\{", CSS)
 
 
-def test_every_owned_poster_gets_a_medium_badge():
-    # Not just titles owned both ways: disc-only and digital-only get one too.
-    assert 'class="badge-medium"' in JS
-    assert 't.has_disc ? icon("disc")' in JS and 't.has_digital ? icon("cloud")' in JS
+def test_every_copy_line_says_what_it_is_and_where():
+    # The chip names the medium (disc or cloud) and format, the line its shelf or service: no badge on the poster.
+    line = _fn_body("copyLineHTML")
+    assert "getChipIcon(" in line and "getChipClass(" in line and "location_path" in line and "service" in line
+    assert "badge-medium" not in JS + CSS
     assert "badge-both" not in JS + CSS
 
 
@@ -233,7 +228,7 @@ def test_ask_header_button_gated_on_flag():
     m = re.search(r"\$\{([^`]*?)\?\s*`\s*<a[^>]*id=\"btn-header-ask\"", header)
     assert m, "Ask header button missing or not conditional"
     assert "state.me" in m.group(1) and ".ask" in m.group(1)
-    assert header.index("btn-header-ask") < header.index("btn-header-movie-night")
+    assert header.index("btn-header-movie-night") < header.index("btn-header-ask")   # the one red action leads
     assert '"/ask": "btn-header-ask"' in header
     assert re.search(r"\bchat: '<", JS), "ICONS.chat missing"
 
@@ -446,7 +441,7 @@ def test_all_three_log_calls_send_attendees():
 
 def test_log_buttons_disable_when_nobody_is_on_and_editor_saves_with_put():
     assert "b.disabled = none" in DETAIL_JS
-    assert re.search(r"\.watch-header-actions \.btn:disabled\s*\{\s*opacity", CSS)
+    assert "color: var(--ink-3)" in _rule(".btn:disabled")
     assert 'aria-label="Change who watched"' not in DETAIL_JS and 'class="sr-only"' in DETAIL_JS   # WCAG 2.5.3
     assert re.search(r"/watches/\$\{w\.id\}/attendees`", DETAIL_JS) and 'method: "PUT"' in DETAIL_JS
 
@@ -454,7 +449,8 @@ def test_log_buttons_disable_when_nobody_is_on_and_editor_saves_with_put():
 def test_person_toggle_off_state_text_is_ink_2():
     base = _rule(".person-toggle")
     assert "color: var(--ink-2)" in base
-    assert "var(--page)" in _rule('.person-toggle[aria-pressed="true"]')
+    assert "color: var(--ink)" in _rule('.person-toggle[aria-pressed="true"]')
+    assert "color: var(--page)" in _rule('.person-toggle[aria-pressed="true"] .person-dot')
 
 
 # --- Movie Night audience and grid filters (people) ---------------------------------------------------------
@@ -533,8 +529,8 @@ def test_stats_codes_line_is_editor_only_and_plain_text_at_zero():
 def test_grid_code_filter_is_editor_only_like_the_people_filters():
     assert 'const EDITOR_FILTERS = ["unseen_by", "attendance", "code"];' in GRID_JS
     assert 'const codeActive = isAdmin && state.grid.code === "unredeemed";' in GRID_JS
-    assert "if (!isAdmin && hasEditorFilter(state.route.query)) dropEditorFilters();" in GRID_JS   # a visitor loses it
-    assert "isAdmin && !retried && err.status === 400 && hasEditorFilter(state.route.query)" in GRID_JS   # and an editor's bad value
+    assert "if (!isAdmin && hasEditorFilter(state.grid.query)) dropEditorFilters();" in GRID_JS   # a visitor loses it
+    assert "isAdmin && !retried && err.status === 400 && hasEditorFilter(state.grid.query)" in GRID_JS   # and an editor's bad value
     assert 'q.delete("code");' in GRID_JS and GRID_JS.count('q.delete("code");') == 2   # the chip and Reset
     router = (STATIC / "js" / "router.js").read_text(encoding="utf-8")
     assert "hashWithoutEditorFilters(location.hash)" in router   # "Public View" drops it from the link

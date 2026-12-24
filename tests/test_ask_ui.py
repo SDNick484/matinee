@@ -38,6 +38,12 @@ def _chromium_path():
     return None  # let playwright use its own default
 
 
+def _nav(page, selector):
+    """On a phone the header's links are in the menu under the bar: open it, then follow one."""
+    page.click("#btn-nav")
+    page.click(selector)
+
+
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     from werkzeug.serving import make_server
@@ -81,7 +87,7 @@ def test_ask_view_at_phone_widths(server, browser):
     page.route("**/admin/api/ask", lambda r: (asked.append(r.request.post_data_json), _fulfil(ASK)(r)))
 
     page.goto(f"{server}/admin#/ask")
-    page.wait_for_selector("#btn-header-ask[aria-current='page']")
+    page.wait_for_selector("#btn-header-ask[aria-current='page']", state="attached")
     page.fill("#ask-q", "something for the girls tonight")
     page.press("#ask-q", "Enter")
     page.wait_for_selector(".ask-a")
@@ -161,7 +167,7 @@ def test_modules_load_versioned_once_and_every_view_renders(server, browser):
 
     page.goto(f"{server}/admin#/")
     page.wait_for_function("!document.getElementById('view').textContent.includes('Loading collection')")
-    page.click("#btn-header-movie-night")
+    _nav(page, "#btn-header-movie-night")
     page.wait_for_selector(".movie-night-dialog")
     page.keyboard.press("Escape")                       # forms.js's global keydown listener → closeModal
     page.wait_for_selector(".movie-night-dialog", state="detached")
