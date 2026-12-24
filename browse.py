@@ -10,7 +10,7 @@ from recommend import (FORMAT_ORDER, SEEN_CTE, ParamError, has_people, parse_par
 from settings import IMAGE_DIR
 from common import clean, words, make_err
 from db import FORMATS, SERVICES, db
-from images import image_name, image_url, poster_file_of
+from images import image_name, image_url, poster_file_of, small_poster_url
 from wishlist import get_want, wishes_for_title
 from lists import pacific_today, title_lists
 import play
@@ -244,6 +244,7 @@ def _card(r):
     return {"id": r["id"], "title": r["title"], "year": r["year"],
             "poster_url": image_url(r["poster_file"], r["fetched_at"]),
             "poster_file": r["poster_file"],
+            "poster_small_url": small_poster_url(r["poster_file"], r["fetched_at"]),
             "formats": sorted_formats((r["formats"] or "").split(",")) if r["formats"] else [],
             "has_disc": bool(r["has_disc"]),
             "has_digital": bool(r["has_digital"]),

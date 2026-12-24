@@ -45,7 +45,7 @@ from db import CODE_STATUSES, EDITION_MAX, NOTE_MAX, PRICE_MAX_CENTS  # noqa: F4
 from clients import clean_upc_title, http_json, http_bytes, TmdbError, tmdb_get, YEAR_RE, split_year  # noqa: F401
 from clients import tmdb_search, us_certification, title_from_tmdb, tmdb_details, omdb_get  # noqa: F401
 from clients import write_omdb_ratings  # noqa: F401
-from images import IMAGES, image_name, delete_images, image_url, MAX_POSTER_BYTES, POSTER_TYPES  # noqa: F401
+from images import IMAGES, POSTER_TAGS, image_name, delete_images, image_url, MAX_POSTER_BYTES, POSTER_TYPES  # noqa: F401
 from images import sniff_image, poster_file_of, delete_custom_poster  # noqa: F401
 from people import PERSON_KINDS, PERSON_COLORS, MAX_ACTIVE_PEOPLE, RESERVED_PERSON_NAMES, person_out  # noqa: F401
 from people import PERSON_SELECT, list_people, get_person, person_name_arg, person_kind_arg  # noqa: F401
@@ -577,14 +577,15 @@ def _too_large(_e):
 
 
 # ======================================================================= image cache
-def save_image(url, name):
-    """Download to a temp name and os.replace, so a half-written file is never served."""
+def save_image(url, name, wanted=None):
+    """Download to a temp name and os.replace, so a half-written file is never served. `wanted`, asked once the
+    bytes are here, can still refuse them (the title's art changed, or the title went, during the download)."""
     try:
         data = http_bytes(url)
     except Exception as e:  # noqa: BLE001 — a missing image only means a placeholder
         app.logger.warning("image %s failed: %s", url, e)
         return False
-    if not data:
+    if not data or (wanted and not wanted()):
         return False
     tmp = IMAGE_DIR / (name + ".part")
     tmp.write_bytes(data)
@@ -592,15 +593,29 @@ def save_image(url, name):
     return True
 
 
-def fetch_images(t):
-    """Fetch poster (w342 + w780) and backdrop (w780) independently -> {poster_file, backdrop_file}.
-    A failed download keeps an earlier cached file if there is one; otherwise the column stays NULL."""
+def fetch_images(t, old=None):
+    """Fetch poster (w185 + w342 + w780) and backdrop (w780) independently -> {poster_file, backdrop_file}.
+    A failed download keeps an earlier cached file if there is one; otherwise the column stays NULL.
+
+    `old` is the saved row of a title being refreshed. If TMDB now names other poster art, no size may keep the old
+    one beside it: a size that failed is deleted. If neither w342 nor w780 arrived, the old art stays instead, and
+    t["poster_path"] is put back so the row still names what is on disk and the next refresh tries again."""
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
-    got = {}
+    got, fresh = {}, set()
     for col, size, tag in IMAGES:
         name = image_name(t["tmdb_id"], tag)
-        ok = bool(t.get(col)) and save_image(f"{TMDB_IMG}/{size}{t[col]}", name)
-        got[tag] = name if ok or (t.get(col) and (IMAGE_DIR / name).exists()) else None
+        if t.get(col) and save_image(f"{TMDB_IMG}/{size}{t[col]}", name):
+            fresh.add(tag)
+        got[tag] = name if t.get(col) and (IMAGE_DIR / name).exists() else None
+    if old is not None and t.get("poster_path") and t["poster_path"] != old["poster_path"]:
+        if fresh & {"p342", "p780"}:
+            stale = set(POSTER_TAGS) - fresh
+        else:
+            stale = fresh & set(POSTER_TAGS)   # only the small one arrived: it would be the odd one out
+            t["poster_path"] = old["poster_path"]
+        for tag in stale:
+            (IMAGE_DIR / image_name(t["tmdb_id"], tag)).unlink(missing_ok=True)
+            got[tag] = None
     return {"poster_file": got["p342"] or got["p780"], "backdrop_file": got["b780"]}
 
 
@@ -1805,7 +1820,8 @@ def refresh_from_tmdb(con, title_id, tmdb_id):
     custom_poster_file and certification_override are not in TITLE_COLS, so a refresh never touches them.
     Raises TmdbError before anything is written, so a failed fetch leaves the row as it was."""
     t = tmdb_details(tmdb_id)
-    files = fetch_images(t)
+    old = con.execute("SELECT poster_path FROM titles WHERE id=?", (title_id,)).fetchone()
+    files = fetch_images(t, old)
     ratings = omdb_get(t["imdb_id"]) if t.get("imdb_id") and OMDB_API_KEY else None  # slow: before the write opens
     write_title(con, t, files, title_id)
     if ratings:

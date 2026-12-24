@@ -100,10 +100,18 @@ function searchText(title) {
   return `${words(title).join(" ")} | ${fold(title).replace(/[^\p{L}\p{N}_\s]+/gu, "")}`;
 }
 
+// The list picks the w185 or the w342 file of a poster by width and screen density, so a copy saved in one look or
+// window can be asked for in the other: offline, the other size of the same art (same ?v=) answers.
+const POSTER_SIZE = /-p(185|342)\.jpg(?=\?|$)/;
+
 // The saved answer for this URL; for a search never made online, the saved full list filtered by the search words.
 async function savedCopy(cache, key, url) {
   const exact = await cache.match(key, { ignoreVary: true });
   if (exact) return exact;
+  if (POSTER_SIZE.test(key)) {
+    const other = key.replace(POSTER_SIZE, (_, size) => `-p${size === "185" ? "342" : "185"}.jpg`);
+    return (await cache.match(other, { ignoreVary: true })) || null;
+  }
   if (url.pathname !== "/api/titles" || [...url.searchParams.keys()].some((k) => !SEARCH_ONLY.has(k))) return null;
   const all = await cache.match(url.origin + "/api/titles", { ignoreVary: true });
   if (!all) return null;

@@ -109,6 +109,27 @@ import { drawPlaces, isSplit, placeQuery } from "./shell.js";
   let gridLook = "rows";
   try { gridLook = localStorage.getItem(LOOK_KEY) === "posters" ? "posters" : "rows"; } catch { /* storage is off: rows */ }
 
+  // The rendered width of a poster in each look, for the browser to pick the w185 or w342 file (static/style.css:
+  // .rows .movie-card and .wall). Rows are a table from 760 px. The wall is as many 146 px columns as fit, 16 px
+  // apart, inside 16 px of padding (24 from 760), and from 1100 px it sits beside a 264 px rail.
+  const POSTER_SIZES = {
+    rows: "(min-width: 760px) 40px, 56px",
+    posters: [
+      "(max-width: 339.98px) calc(100vw - 32px)",
+      "(max-width: 501.98px) calc((100vw - 48px) / 2)",
+      "(max-width: 663.98px) calc((100vw - 64px) / 3)",
+      "(max-width: 759.98px) calc((100vw - 80px) / 4)",
+      "(max-width: 841.98px) calc((100vw - 96px) / 4)",
+      "(max-width: 1003.98px) calc((100vw - 112px) / 5)",
+      "(max-width: 1099.98px) calc((100vw - 128px) / 6)",
+      "(max-width: 1105.98px) calc((100vw - 360px) / 4)",
+      "(max-width: 1267.98px) calc((100vw - 376px) / 5)",
+      "(max-width: 1429.98px) calc((100vw - 392px) / 6)",
+      "(max-width: 1591.98px) calc((100vw - 408px) / 7)",
+      "160px",
+    ].join(", "),
+  };
+
   function setLook(next) {
     gridLook = next;
     try { localStorage.setItem(LOOK_KEY, next); } catch { /* storage is off: this visit only */ }
@@ -121,6 +142,7 @@ import { drawPlaces, isSplit, placeQuery } from "./shell.js";
     if (list) {
       list.classList.toggle("rows", next === "rows");
       list.classList.toggle("wall", next === "posters");
+      list.querySelectorAll("img[srcset]").forEach((img) => { img.sizes = POSTER_SIZES[next]; });
     }
   }
 
@@ -1012,8 +1034,11 @@ import { drawPlaces, isSplit, placeQuery } from "./shell.js";
         ${titles
           .map((t) => {
             const posterSrc = t.poster_url || (t.poster_file ? `/images/${esc(t.poster_file)}` : null);
+            // only when the small file exists; custom covers never have one
+            const sizes = t.poster_small_url
+              ? ` srcset="${esc(t.poster_small_url)} 185w, ${esc(posterSrc)} 342w" sizes="${POSTER_SIZES[gridLook]}"` : "";
             const posterHtml = posterSrc
-              ? `<img class="poster-img" src="${esc(posterSrc)}" loading="lazy" decoding="async" alt="" data-poster-fallback="${esc(t.title)}" data-poster-year="${esc(t.year || "")}">`
+              ? `<img class="poster-img"${sizes} src="${esc(posterSrc)}" loading="lazy" decoding="async" alt="" data-poster-fallback="${esc(t.title)}" data-poster-year="${esc(t.year || "")}">`
               : `<div class="poster-ph" aria-hidden="true"><span>${esc(t.title)}<br><small>${t.year || ""}</small></span></div>`;
             const rated = t.user_rating !== null && t.user_rating !== undefined;
             const metaText = [t.year, formatRuntime(t.runtime), t.certification].filter(Boolean).map(esc).join(" · ");

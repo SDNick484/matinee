@@ -166,7 +166,7 @@ def test_refresh_title_updates_omdb(client, monkeypatch):
         "genres": [], "certification": "PG-13", "tmdb_vote": 8.4, "tmdb_votes": 35000,
         "collection": None, "poster_path": None, "backdrop_path": None
     })
-    monkeypatch.setattr(matinee_app, "fetch_images", lambda t: {"poster_file": None, "backdrop_file": None})
+    monkeypatch.setattr(matinee_app, "fetch_images", lambda t, old=None: {"poster_file": None, "backdrop_file": None})
     monkeypatch.setattr(matinee_app, "omdb_get", lambda imdb_id: {
         "imdb_rating": 8.8, "imdb_votes": 2560000, "rotten_tomatoes_score": 87, "metacritic_score": 74
     })
