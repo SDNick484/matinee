@@ -229,6 +229,7 @@ def test_a_change_to_the_title_shows_in_the_list_beside_it(server, browser, ids)
 # ------------------------------------------------------------------------- every part of the page keeps up
 def test_a_rating_given_while_the_page_redraws_is_kept(server, browser, ids):
     page, errors = _page(browser, f"{server}/admin#/t/{ids['elf']}")
+    page.wait_for_selector("#btn-watched-today")                       # the first load is not the one to hold
     held = []
     page.route(f"**/admin/api/titles/{ids['elf']}", lambda r: held.append((r, r.fetch())))   # answered before the rating
     page.click("#btn-watched-today")
