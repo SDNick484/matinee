@@ -244,6 +244,12 @@ def call_tool(client, tok, sid, name, args, id_=3):
     return payload(rpc(client, "tools/call", {"name": name, "arguments": args}, token=tok, sid=sid, id_=id_))
 
 
+def structured(msg):
+    """A tool's structured result. mcp before 2.4 wraps a dict as {"result": ...}; 2.4 sends the dict itself."""
+    content = msg["result"]["structuredContent"]
+    return content["result"] if set(content) == {"result"} else content
+
+
 # ------------------------------------------------------------------ tests
 @pytest.mark.parametrize("team", [TEAM, f"https://{TEAM}/"])
 def test_team_domain_falls_back_to_cf_team_domain(env, team):
@@ -303,7 +309,7 @@ def test_accepts_valid_token_and_where_is(client, token, fake_matinee):
     sid = open_session(client, tok)
     msg = call_tool(client, tok, sid, "where_is", {"title": "Paddington 2"})
     assert msg["result"]["isError"] is False
-    assert msg["result"]["structuredContent"]["result"]["summary"] == \
+    assert structured(msg)["summary"] == \
         "Paddington 2 (2017): Blu-ray at Family Room › Media Cabinet › Shelf 2"
     assert fake_matinee.requests
     assert all(auth == f"Bearer {KEY}" for _, path, auth in fake_matinee.requests if path != "/healthz")
@@ -581,7 +587,7 @@ def test_read_only_service_reads_notes_with_the_read_key(env, signing_key, token
         sid = open_session(c, tok)
         msg = call_tool(c, tok, sid, "get_movie", {"title_id": 1})
     assert msg["result"]["isError"] is False
-    movie = msg["result"]["structuredContent"]["result"]
+    movie = structured(msg)
     assert movie["title"] == "The Dark Knight" and movie["user_rating"] == 9.5
     assert movie["watches"][0]["notes"] == NOTE
     assert [(m, p, a) for m, p, a in fake_matinee.requests] == [("GET", "/admin/api/titles/1", f"Bearer {READ}")]
@@ -688,7 +694,7 @@ def test_log_level_logs_a_watch_for_paddington_2(env, signing_key, where_is_call
     with make_client(env, signing_key) as c:
         tok = token()
         sid = open_session(c, tok)
-        found = call_tool(c, tok, sid, "where_is", {"title": "Paddington 2"})["result"]["structuredContent"]["result"]
+        found = structured(call_tool(c, tok, sid, "where_is", {"title": "Paddington 2"}))
         assert found["id"] == 214
         msg = call_tool(c, tok, sid, "log_watch", {"title_id": found["id"], "watched_date": "2026-11-10"}, id_=4)
     assert msg["result"]["isError"] is False
@@ -848,7 +854,7 @@ def test_play_on_tv_goes_through_the_play_route_at_all(env, signing_key, where_i
         sid = open_session(c, tok)
         msg = call_tool(c, tok, sid, "play_on_tv", {"title_id": 214, "mode": "disc"}, id_=4)
     assert msg["result"]["isError"] is False
-    res = msg["result"]["structuredContent"]["result"]
+    res = structured(msg)
     assert res["played"] is True and res["mode"] == "disc" and res["watch_added"] is True
     assert res["message"] == "Starting Paddington 2 on Family Room TV. Added to watch history."
     assert "dQw4w9WgXcQ" not in json.dumps(msg) and "detail" not in res         # the id never leaves Matinee

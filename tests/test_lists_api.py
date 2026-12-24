@@ -170,10 +170,10 @@ def _on(client, tid):
 
 def test_a_dated_watch_takes_the_title_off_watch_soon(client, family):
     paddington = family["ids"]["Paddington 2"]
-    out = _watch(client, paddington, watched_date=dt.date.today().isoformat())
+    out = _watch(client, paddington, watched_date=DEC_5.isoformat())
     assert out["removed_from"] == ["Watch Soon"]
     assert _on(client, paddington) == []
-    assert _watch(client, paddington, watched_date=dt.date.today().isoformat())["removed_from"] == []
+    assert _watch(client, paddington, watched_date=DEC_5.isoformat())["removed_from"] == []
 
 
 def test_a_watch_never_changes_a_seasonal_list(client, family):
