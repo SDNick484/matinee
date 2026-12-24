@@ -374,6 +374,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: var(--ink-2);
 }
 #modal-root { position: absolute; }
+/* The collection starts at a full screen, so the footer is off screen while it loads. Only the list does this: a short
+   page (About) keeps its footer where it was. The first paint has no route yet (shell.js sets it), so it counts too.
+   svh, the smallest viewport, is the height with the phone's toolbars shown: dvh would change as they slide away on
+   scroll, and the page would move. */
+body:not([data-route]) #panes, body[data-route="/"] #panes { min-height: 100vh; min-height: 100svh; }
 
 /* The button a thumb reaches: Movie Night on the collection, "+ Watched Today" on a title */
 @media (max-width: 1099.98px) {
@@ -641,6 +646,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .filter-bar {
   display: flex;
+  min-height: 56px;   /* its loaded height: the facets arrive into it, so the list does not move */
   gap: var(--s2);
   margin: 0 calc(-1 * var(--s4));
   padding: var(--s3) var(--s4) var(--s2);
