@@ -237,6 +237,21 @@ def test_one_missing_poster_does_not_stop_the_rest(env, library, monkeypatch, ca
     assert "1 saved, 1 failed, 1 still to do" in capsys.readouterr().out
 
 
+def test_an_outage_ends_the_fill_early(env, monkeypatch, capsys):
+    """Each download may wait 15 seconds, and the price check runs after this: five failures in a row are enough."""
+    con = matinee.connect()
+    for n in range(12):
+        con.execute("INSERT INTO titles (tmdb_id, title, sort_title, search_text, poster_path, poster_file, fetched_at) "
+                    "VALUES (?, ?, ?, ?, '/x.jpg', ?, '2099-01-01T00:00:00Z')",
+                    (900 + n, f"Film {n}", f"Film {n}", f"film {n}", f"{900 + n}-p342.jpg"))
+    con.commit()
+    asked = []
+    monkeypatch.setattr(matinee, "save_image", lambda url, name, wanted=None: asked.append(name) and False)
+    assert run(monkeypatch) == 0
+    assert len(asked) == 5
+    assert "0 saved, 5 failed, 12 still to do; stopped early (5 failures in a row)" in capsys.readouterr().out
+
+
 def test_without_a_token_the_fill_does_nothing(env, library, monkeypatch):
     monkeypatch.setattr(matinee, "TMDB_READ_TOKEN", "")
     assert run(monkeypatch) == 0 and env.got == []

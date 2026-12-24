@@ -26,10 +26,13 @@ def stamp():
     return dt.datetime.now().isoformat(timespec="seconds")
 
 
+MAX_FAILED_IN_A_ROW = 5   # an outage: each try may wait 15 seconds, and other nightly jobs run after this one
+
+
 def fill_small_posters(con, limit, delay):
     """Download the w185 poster for up to `limit` titles whose list poster is the w342 file and that have none yet.
     Which are left is read from the files, so a stopped run just resumes. Picked at random, so posters that always
-    fail cannot use up every night's limit."""
+    fail cannot use up every night's limit. Several failures in a row end the run."""
     size, tag = next((size, tag) for _col, size, tag in matinee.IMAGES if tag == "p185")
     todo = [r for r in con.execute("SELECT id, tmdb_id, title, poster_path FROM titles "
                                    "WHERE poster_path IS NOT NULL AND poster_file = tmdb_id || '-p342.jpg'")
@@ -37,20 +40,27 @@ def fill_small_posters(con, limit, delay):
     picked = random.sample(todo, min(max(limit, 0), len(todo)))
     if not picked:
         return
-    saved = 0
+    saved = failed = in_a_row = 0
     for i, r in enumerate(picked):
+        ok = False
         def same_art(r=r):
             now = con.execute("SELECT poster_path FROM titles WHERE id=?", (r["id"],)).fetchone()
             return now is not None and now["poster_path"] == r["poster_path"]
         try:
-            if matinee.save_image(f"{matinee.TMDB_IMG}/{size}{r['poster_path']}",
-                                  matinee.image_name(r["tmdb_id"], tag), wanted=same_art):
-                saved += 1
+            ok = matinee.save_image(f"{matinee.TMDB_IMG}/{size}{r['poster_path']}",
+                                    matinee.image_name(r["tmdb_id"], tag), wanted=same_art)
         except Exception as e:  # noqa: BLE001 - one bad title must not end the run
             print(f"  [ERROR] small poster for {r['title']} (tmdb {r['tmdb_id']}): {e}", file=sys.stderr)
+        if ok:
+            saved, in_a_row = saved + 1, 0
+        else:
+            failed, in_a_row = failed + 1, in_a_row + 1
+            if in_a_row == MAX_FAILED_IN_A_ROW:
+                break
         if delay > 0 and i < len(picked) - 1:
             time.sleep(delay)
-    print(f"[{stamp()}] Small posters: {saved} saved, {len(picked) - saved} failed, {len(todo) - saved} still to do.")
+    tail = f"; stopped early ({in_a_row} failures in a row)" if in_a_row == MAX_FAILED_IN_A_ROW else ""
+    print(f"[{stamp()}] Small posters: {saved} saved, {failed} failed, {len(todo) - saved} still to do{tail}.")
 
 
 def main():
