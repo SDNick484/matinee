@@ -17,7 +17,7 @@ import test_people_ui as harness  # noqa: E402
 server, browser = harness.server, harness.browser   # the same fixtures (a live app on a temp database, Chromium)
 
 LONG = ["Halloween Spooky Season Picks", "Thanksgiving Family Afternoon", "Summer Road Trip Movies",
-        "Rainy Saturday Matinee Ideas", "Grandma Ann's Favourites", "Back to School Week"]
+        "Rainy Saturday Matinee Ideas", "Grandma Casey's Favourites", "Back to School Week"]
 
 
 def _seed(extra_lists=()):

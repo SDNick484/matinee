@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Editors manage a list of people, every watch records who attended (everyone by default), and the recommender, the MCP tools and Ask can pick for an audience such as `kids`, `adults` or `Alice,Paige`.
+**Goal:** Editors manage a list of people, every watch records who attended (everyone by default), and the recommender, the MCP tools and Ask can pick for an audience such as `kids`, `adults` or `Alex,Riley`.
 
 **Architecture:** Schema v9 adds `people` and `watch_people` and writes no rows. One SQL fragment in `recommend.py` (`SEEN_CTE`) defines who has seen a title, including the read-time rule for watches with no attendees, and every consumer uses it. People, attendance and audience filters exist only under `/admin/api`. The SPA gains a People modal, attendance dots on the title view, an audience row in Movie Night and two grid filters, all for signed-in editors.
 
@@ -28,7 +28,7 @@
 ## Review Focus
 
 1. **A person is deactivated between opening the title view and tapping "+ Watched Today"** (the SPA sends a stale id). The server accepts an explicit inactive id rather than failing the log; only the *default* set skips inactive people. Test in Task 3 (`test_explicit_inactive_person_is_accepted`).
-2. **Two people share an initial or a color** (Alice and a guest "Ann", both pink). The dots stay distinguishable by `aria-label` and title text, and nothing keys on the initial. Test in Task 7 (`test_dots_carry_full_name_labels`).
+2. **Two people share an initial or a color** (Alex and a guest "Avery", both pink). The dots stay distinguishable by `aria-label` and title text, and nothing keys on the initial. Test in Task 7 (`test_dots_carry_full_name_labels`).
 3. **A watch with no date and no bucket** (`watched_date IS NULL`, `date_bucket IS NULL`) and no attendees. It is `assumed_everyone`, not an SQL NULL comparison that drops it from `seen`. Test in Task 2 (`test_dateless_unresolved_watch_counts_for_everyone`).
 4. **A name with characters that matter to SQL or HTML** (`O'Brien`, `<b>Zoe</b>`). Stored and returned verbatim, resolved by `resolve_audience`, escaped in the SPA. Tests in Task 1 (`test_name_round_trips_verbatim`) and Task 7 (static `esc()` check).
 5. **`localStorage` holds an audience naming a person who has since been deleted.** Movie Night falls back to Everyone instead of showing a 400. Test in Task 9 (`test_movie_night_stale_audience_falls_back`).
@@ -61,7 +61,7 @@
 - Produces: `app.person_out(row) -> dict` with keys `id name kind color sort_order active watch_count` (`active` a bool).
 - Produces: `app.list_people(con, active_only=False) -> list[dict]`, ordered `sort_order, id`.
 - Produces routes, all `@editor_required`: `GET /admin/api/people`, `POST /admin/api/people`, `PUT /admin/api/people/<int:person_id>`, `DELETE /admin/api/people/<int:person_id>`, with the bodies and messages of spec §6.1.
-- Produces: `conftest.seed_people(con) -> dict[str, int]` inserting Nick (adult, green), Lauren (adult, blue), Midge (kid, red), Alice (kid, pink), Paige (kid, purple) with `sort_order` 0–4, returning name → id.
+- Produces: `conftest.seed_people(con) -> dict[str, int]` inserting Nick (adult, green), Sam (adult, blue), Jordan (kid, red), Alex (kid, pink), Riley (kid, purple) with `sort_order` 0–4, returning name → id.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_people.py`. Fixture `client` as in `tests/test_privacy.py`, with `LAN_EDIT=True` for editor calls and a second fixture for anonymous.
 
@@ -77,11 +77,11 @@ def test_schema_v9_is_additive_and_idempotent(client):
     assert con.execute("SELECT count(*) FROM watch_people").fetchone()[0] == 0
 
 def test_create_list_update(client):
-    r = client.post("/admin/api/people", json={"name": "Midge", "kind": "kid", "color": "red"})
-    assert r.status_code == 200 and r.json["person"]["name"] == "Midge" and r.json["person"]["active"] is True
+    r = client.post("/admin/api/people", json={"name": "Jordan", "kind": "kid", "color": "red"})
+    assert r.status_code == 200 and r.json["person"]["name"] == "Jordan" and r.json["person"]["active"] is True
     pid = r.json["person"]["id"]
     assert client.put(f"/admin/api/people/{pid}", json={"active": False}).json["person"]["active"] is False
-    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Midge"]
+    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Jordan"]
 
 @pytest.mark.parametrize("body,msg", [
     ({"name": "", "kind": "kid", "color": "red"}, "A name is required (up to 40 characters)."),
@@ -94,10 +94,10 @@ def test_create_list_update(client):
 ])
 def test_validation(client, body, msg): ...            # 400 and r.json == {"error": msg}
 
-def test_duplicate_name_case_insensitive(client): ...   # "midge" after "Midge" → 400 "A person named Midge already exists."
+def test_duplicate_name_case_insensitive(client): ...   # "jordan" after "Jordan" → 400 "A person named Jordan already exists."
 def test_ninth_active_person_refused(client): ...       # 400 "At most 8 active people."; a 9th inactive one is allowed via PUT
 def test_delete_without_attendance(client): ...         # {"ok": True, "deleted_id": pid}
-def test_delete_with_attendance_refused(client): ...    # insert one watch_people row → 400 "Midge is on 1 watches. Deactivate them instead."
+def test_delete_with_attendance_refused(client): ...    # insert one watch_people row → 400 "Jordan is on 1 watches. Deactivate them instead."
 def test_unknown_id_404(client): ...                    # PUT and DELETE → 404 {"error": "No such person"}
 def test_name_round_trips_verbatim(client): ...         # "O'Brien" and "<b>Zoe</b>" come back unchanged from GET
 def test_read_key_can_list_not_write(client): ...       # GET 200; POST 403 "The read key can only read"
@@ -131,33 +131,33 @@ def test_sort_order_defaults_to_next(client): ...       # three creates → 0, 1
 ```python
 def test_resolve_audience_keywords_names_ids(con):
     ids = seed_people(con)
-    assert [p["name"] for p in recommend.resolve_audience(con, "kids")["people"]] == ["Midge", "Alice", "Paige"]
-    assert [p["name"] for p in recommend.resolve_audience(con, "ADULTS")["people"]] == ["Nick", "Lauren"]
-    assert [p["name"] for p in recommend.resolve_audience(con, " alice , PAIGE ")["people"]] == ["Alice", "Paige"]
-    assert [p["id"] for p in recommend.resolve_audience(con, f"{ids['Nick']},Lauren")["people"]] == [ids["Nick"], ids["Lauren"]]
+    assert [p["name"] for p in recommend.resolve_audience(con, "kids")["people"]] == ["Jordan", "Alex", "Riley"]
+    assert [p["name"] for p in recommend.resolve_audience(con, "ADULTS")["people"]] == ["Nick", "Sam"]
+    assert [p["name"] for p in recommend.resolve_audience(con, " alex , RILEY ")["people"]] == ["Alex", "Riley"]
+    assert [p["id"] for p in recommend.resolve_audience(con, f"{ids['Nick']},Sam")["people"]] == [ids["Nick"], ids["Sam"]]
     assert recommend.resolve_audience(con, "kids")["label"] == "kids"
-    assert recommend.resolve_audience(con, "alice,paige")["label"] == "Alice, Paige"
+    assert recommend.resolve_audience(con, "alex,riley")["label"] == "Alex, Riley"
 
 @pytest.mark.parametrize("raw,msg", [
-    ("Bob", "Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige."),
+    ("Bob", "Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley."),
     (" , ", "audience is empty."),
 ])
 def test_resolve_audience_errors(con, raw, msg): ...
 def test_resolve_audience_no_people(con): ...            # "No people are set up yet. Add them under People in the admin view."
 def test_resolve_audience_no_kids(con): ...              # only adults seeded → "No kids are set up."
-def test_inactive_person_by_name_only(con): ...          # deactivated Paige: "kids" omits her, "Paige" resolves her
+def test_inactive_person_by_name_only(con): ...          # deactivated Riley: "kids" omits her, "Riley" resolves her
 
 def test_never_watched_for_kids_is_strict(con):
-    # Toy Story 3 seen by all five; Inside Out seen by Nick+Lauren; Dark Knight seen by Midge only
+    # Toy Story 3 seen by all five; Inside Out seen by Nick+Sam; Dark Knight seen by Jordan only
     out = recommend.recommend(con, recommend.parse_params({"mode": "never_watched", "audience": "kids"}))
     assert [r["title"] for r in out["results"]] == ["Inside Out"]
-    assert out["audience"]["label"] == "kids" and out["results"][0]["seen_by"] == ["Nick", "Lauren"]
+    assert out["audience"]["label"] == "kids" and out["results"][0]["seen_by"] == ["Nick", "Sam"]
 
-def test_pair_audience_ignores_the_third(con): ...       # audience "Alice,Paige" also offers The Dark Knight
+def test_pair_audience_ignores_the_third(con): ...       # audience "Alex,Riley" also offers The Dark Knight
 def test_unresolved_recent_watch_counts_for_everyone(con): ...   # watch 2 years ago, no rows → not offered to kids
 def test_unresolved_over_ten_years_counts_for_adults_only(con): ...  # bucket over_10_years AND a date 11 years back → offered to kids, not to adults
 def test_dateless_unresolved_watch_counts_for_everyone(con): ...     # watched_date NULL, bucket NULL
-def test_next_in_franchise_per_audience(con): ...        # spec §8 scenario: "Alice,Paige" → third film, "kids" → fifth; reason names the audience's neighbour
+def test_next_in_franchise_per_audience(con): ...        # spec §8 scenario: "Alex,Riley" → third film, "kids" → fifth; reason names the audience's neighbour
 def test_start_franchise_per_audience(con): ...          # a series the adults started is still "unstarted" for kids
 def test_forgotten_gems_uses_audience_last_watch(con): ... # rated 9.0; adults watched last month, kids two years ago → in for kids, out for adults
 def test_franchise_filter_still_after_pick_with_audience(con): ...
@@ -188,10 +188,10 @@ def test_no_people_table_is_no_people(tmp_path): ...     # a v8-shaped DB: has_p
 - [ ] **Step 1: Write the failing tests.** `tests/test_attendance.py` (editor client, `seed_people`, *The Dark Knight* 155):
 
 ```python
-def test_log_without_attendees_records_all_active(client): ...   # Paige deactivated → rows for the other four; response attendance "recorded"
-def test_log_with_ids_and_with_names(client): ...                 # [1, 2] and ["nick", "LAUREN"] give the same rows
+def test_log_without_attendees_records_all_active(client): ...   # Riley deactivated → rows for the other four; response attendance "recorded"
+def test_log_with_ids_and_with_names(client): ...                 # [1, 2] and ["nick", "SAM"] give the same rows
 def test_log_empty_list_400_and_writes_nothing(client): ...       # {"error": "A watch needs at least one person."}; count(watches) unchanged
-def test_log_unknown_person_400_and_writes_nothing(client): ...   # "Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige."
+def test_log_unknown_person_400_and_writes_nothing(client): ...   # "Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley."
 def test_log_with_no_people_writes_no_rows(client): ...           # no seed_people → 200, watch_people empty, attendance "assumed_everyone", attendees []
 def test_explicit_inactive_person_is_accepted(client): ...
 def test_put_attendees_replaces_and_resolves(client): ...         # an unresolved watch becomes "recorded" with [1, 2]
@@ -199,7 +199,7 @@ def test_put_attendees_wrong_title_404(client): ...               # {"error": "N
 def test_delete_watch_removes_rows(client): ...
 def test_attendance_values_on_detail(client): ...                 # bucket over_10_years → assumed_adults, attendees = adult ids;
                                                                   # date 11 years back → assumed_adults; 9 years back → assumed_everyone
-def test_title_seen_by(client): ...                               # spec §6.4 example: seen_by == [nick_id, lauren_id]
+def test_title_seen_by(client): ...                               # spec §6.4 example: seen_by == [nick_id, sam_id]
 def test_read_key_cannot_put_attendees(client): ...
 ```
 
@@ -227,7 +227,7 @@ def test_admin_recommendations_audience(client): ...      # /admin/api/recommend
 def test_public_audience_is_400(anon): ...                # /api/recommendations?audience=kids → 400 {"error": "Sign in to pick for specific people."}
 def test_public_unseen_by_and_attendance_are_400(anon): ...
 def test_unknown_person_400_lists_people(client): ...
-def test_titles_unseen_by(client): ...                    # ?unseen_by=Alice,Paige lists The Dark Knight and Inside Out, not Toy Story 3
+def test_titles_unseen_by(client): ...                    # ?unseen_by=Alex,Riley lists The Dark Knight and Inside Out, not Toy Story 3
 def test_titles_attendance_unknown(client): ...           # only the title with an unresolved watch; [] when no people exist
 def test_public_recommendations_unchanged(anon): ...      # no audience → same keys as before; no person name anywhere in the body
 ```
@@ -256,8 +256,8 @@ def test_public_recommendations_unchanged(anon): ...      # no audience → same
 def test_list_people_db_and_rest(test_env, monkeypatch): ...
 def test_audience_db_matches_rest(test_env, monkeypatch): ...        # same titles for audience="kids" in both modes
 def test_unseen_by_db_matches_rest(test_env, monkeypatch): ...
-def test_get_movie_names_attendees(test_env): ...                    # attendees == ["Nick", "Lauren"]; not_seen_by == ["Midge", "Alice", "Paige"]
-def test_log_watch_sends_attendees(monkeypatch): ...                 # payload["attendees"] == ["Nick", "Lauren"]; key absent when not given
+def test_get_movie_names_attendees(test_env): ...                    # attendees == ["Nick", "Sam"]; not_seen_by == ["Jordan", "Alex", "Riley"]
+def test_log_watch_sends_attendees(monkeypatch): ...                 # payload["attendees"] == ["Nick", "Sam"]; key absent when not given
 def test_pre_v9_database_has_no_people(tmp_path): ...                # list_people() == []; audience raises the no-people message; plain reads still work
 def test_older_rest_server_is_refused(monkeypatch): ...              # fake 404 on /people → MatineeError; fake results never returned
 def test_rest_response_without_audience_echo_is_refused(monkeypatch): ...
@@ -278,7 +278,7 @@ def test_readonly_instructions_name_no_write_tool(): ...
 
 **Interfaces:**
 - Consumes: Task 5 `MatineeClient` signatures.
-- Changes: `TOOLS` gains `("list_people", "list_people", "The family members and whether each is an adult or a kid.", _obj())`; the `get_recommendations` schema gains `audience` (string; description: `everyone, adults, kids, or names such as "Alice,Paige". Only films nobody in the audience has seen count as unwatched.`); the `search_collection` schema gains `unseen_by` (string, same grammar).
+- Changes: `TOOLS` gains `("list_people", "list_people", "The family members and whether each is an adult or a kid.", _obj())`; the `get_recommendations` schema gains `audience` (string; description: `everyone, adults, kids, or names such as "Alex,Riley". Only films nobody in the audience has seen count as unwatched.`); the `search_collection` schema gains `unseen_by` (string, same grammar).
 - Changes: `SYSTEM` replaces its kids' line with the line in spec §9.
 
 - [ ] **Step 1: Write the failing tests:** update `test_tool_defs_read_only` to expect `["search_collection", "get_movie", "where_is", "get_recommendations", "get_collection_stats", "list_people", "show_results"]`; `test_schemas_match_client_signatures` now covers `audience` and `unseen_by`; add `test_system_prompt_maps_groups_to_audience` (`'audience="kids"'` and `'audience="adults"'` in `ask.SYSTEM`) and `test_run_tool_passes_audience` (a scripted `get_recommendations {"mode": "never_watched", "audience": "kids"}` returns *Inside Out* from the seeded DB, and its id is hydrated by `show_results`).
@@ -339,7 +339,7 @@ def test_people_code_has_no_browser_storage(): ...       # people.js has no loca
   - five `.person-toggle` buttons render under `#btn-watched-today`, all `aria-pressed="true"`;
   - after tapping M, A and P, tapping "+ Watched Today" posts a body whose `attendees` is `[1, 2]`;
   - the old watch row shows the `?` dot and the text `assumed adults`;
-  - opening the row editor, toggling Midge on and saving sends `PUT /admin/api/titles/1/watches/12/attendees` with `[1, 2, 3]`;
+  - opening the row editor, toggling Jordan on and saving sends `PUT /admin/api/titles/1/watches/12/attendees` with `[1, 2, 3]`;
   - `document.documentElement.scrollWidth <= 412`, and `<= 360` at a 360 px viewport.
 - [ ] **Step 2:** Run `python -m pytest -q tests/test_static_ui.py tests/test_people_ui.py`. Expected: FAIL. The Playwright test must run, not skip, in the implementing session.
 - [ ] **Step 3: Implement** per spec §7.2 and §7.3.

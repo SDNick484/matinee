@@ -1275,7 +1275,7 @@ Matinee is the family's own collection of physical discs and digital copies.
 - Recommend only what get_recommendations or search_collection return. Use search_tmdb only when the user asks about movies they do not own.
 - "Kids' night" or "something the kids can watch": call get_recommendations(max_cert="PG-13") unless the user names a rating. Unrated films are left out whenever max_cert is set.
 - "What's next in the series we're watching": mode="next_in_franchise". "Let's start a new series": mode="start_franchise".
-- "The girls" or "the kids": audience="kids". "Us two", "date night": audience="adults". A named person: audience="Alice". After watching, pass attendees to log_watch only when someone was missing. \
+- "The girls" or "the kids": audience="kids". "Us two", "date night": audience="adults". A named person: audience="Alex". After watching, pass attendees to log_watch only when someone was missing. \
 If a tool answers that no people are set up, repeat the call without audience.
 - After a pick, "where is it?": call where_is(title). After watching: call log_watch, then rate_movie if the user gives a rating.
 - log_watch with no attendees records only the adults for an R or NC-17 movie (and for a watch over ten years ago): pass attendees to name the kids if they watched. PG-13 and anything lower records everyone.
@@ -1370,7 +1370,7 @@ def search_collection(
 ) -> List[Dict[str, Any]]:
     """Search the movie collection by title, genre, medium (physical/digital), format, watched status, or rating.
     unseen_by: only titles none of these people has seen; same grammar as get_recommendations' audience
-    ("kids", "adults", "everyone", or names such as "Alice,Paige")."""
+    ("kids", "adults", "everyone", or names such as "Alex,Riley")."""
     return _default_client.search_collection(
         query=query,
         genre=genre,
@@ -1420,7 +1420,7 @@ def get_recommendations(
     - mode=next_in_franchise: next unwatched owned film in each series someone has started (one per series)
     - mode=start_franchise: first film of an owned series (2+ films) nobody has started
     - max_cert=G|PG|PG-13|R|NC-17: rating cap; works with any mode. For "kids" with no rating named, use PG-13.
-    - audience=kids|adults|everyone or names ("Alice,Paige"): pick for who is watching. Titles anyone in the audience
+    - audience=kids|adults|everyone or names ("Alex,Riley"): pick for who is watching. Titles anyone in the audience
       has seen are left out (franchise modes: the next film nobody in it has seen). Results carry seen_by. Call
       list_people to see who is set up.
     - forgotten_gems, never_watched, quick_picks (≤95 min default), genre_mood as before

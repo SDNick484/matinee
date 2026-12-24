@@ -1,6 +1,6 @@
 """People (schema v9) and the editor-only people API.
 
-Scenario: the family is Nick and Lauren (adults) and Midge, Alice and Paige (kids). Names live in the database,
+Scenario: the family is Nick and Sam (adults) and Jordan, Alex and Riley (kids). Names live in the database,
 never in the repository, so every test creates its own people.
 """
 import sqlite3
@@ -68,10 +68,10 @@ def test_watch_people_cascades_from_watch_and_restricts_person(client):
     ids = seed_people(con)
     tid = seed_title(con, 155, watched=("2026-11-07",))
     wid = con.execute("SELECT id FROM watches WHERE title_id=?", (tid,)).fetchone()[0]
-    con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, ids["Midge"]))
+    con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, ids["Jordan"]))
     con.commit()
     with pytest.raises(sqlite3.IntegrityError):
-        con.execute("DELETE FROM people WHERE id=?", (ids["Midge"],))
+        con.execute("DELETE FROM people WHERE id=?", (ids["Jordan"],))
     con.rollback()
     con.execute("DELETE FROM titles WHERE id=?", (tid,))
     con.commit()
@@ -279,12 +279,12 @@ def test_migrate_twice_on_v9_keeps_people_and_attendance(tmp_path, monkeypatch):
     matinee.init_db()
     con = matinee.connect()
     ids = seed_people(con)
-    con.execute("UPDATE people SET active = 0 WHERE id = ?", (ids["Paige"],))
+    con.execute("UPDATE people SET active = 0 WHERE id = ?", (ids["Riley"],))
     tid = seed_title(con, 155, watched=("2026-11-10", "2015-06-01", None))
     watches = [r[0] for r in con.execute("SELECT id FROM watches WHERE title_id = ? ORDER BY id", (tid,))]
-    for name in ("Nick", "Lauren", "Paige"):
+    for name in ("Nick", "Sam", "Riley"):
         con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (watches[0], ids[name]))
-    con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (watches[2], ids["Midge"]))
+    con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (watches[2], ids["Jordan"]))
     con.commit()
     def snapshot(c):   # every row, every column; watch_people has no rowid, so order by all of its columns
         return {t: [tuple(r) for r in c.execute(f"SELECT * FROM {t} ORDER BY 1, 2")]
@@ -309,17 +309,17 @@ def test_migrate_twice_on_v9_keeps_people_and_attendance(tmp_path, monkeypatch):
 
 
 def test_create_list_update(client):
-    r = make(client, "Midge")
+    r = make(client, "Jordan")
     assert r.status_code == 200 and r.json["ok"] is True
     p = r.json["person"]
-    assert p == {"id": p["id"], "name": "Midge", "kind": "kid", "color": "red", "sort_order": 0,
+    assert p == {"id": p["id"], "name": "Jordan", "kind": "kid", "color": "red", "sort_order": 0,
                  "active": True, "watch_count": 0}
     r = client.put(f"/admin/api/people/{p['id']}", json={"active": False})
     assert r.json["person"]["active"] is False
-    r = client.put(f"/admin/api/people/{p['id']}", json={"name": "Midge", "kind": "kid", "color": "pink",
+    r = client.put(f"/admin/api/people/{p['id']}", json={"name": "Jordan", "kind": "kid", "color": "pink",
                                                          "sort_order": 4, "active": True})
     assert r.json["person"]["color"] == "pink" and r.json["person"]["sort_order"] == 4
-    assert [x["name"] for x in client.get("/admin/api/people").json["people"]] == ["Midge"]
+    assert [x["name"] for x in client.get("/admin/api/people").json["people"]] == ["Jordan"]
 
 
 @pytest.mark.parametrize("body,msg", [
@@ -340,20 +340,20 @@ def test_validation(client, body, msg):
     assert client.get("/admin/api/people").json["people"] == []
 
 
-@pytest.mark.parametrize("name", [["Midge"], {"first": "Midge"}, 42, 4.5, True])
+@pytest.mark.parametrize("name", [["Jordan"], {"first": "Jordan"}, 42, 4.5, True])
 def test_name_must_be_a_string(client, name):
-    """JSON that is not a string is refused, not stored as str(value) ("['Midge']", "42", "True")."""
+    """JSON that is not a string is refused, not stored as str(value) ("['Jordan']", "42", "True")."""
     r = client.post("/admin/api/people", json={"name": name, "kind": "kid", "color": "red"})
     assert r.status_code == 400 and r.json == {"error": NAME_MSG}
     assert client.get("/admin/api/people").json["people"] == []
-    pid = make(client, "Alice", color="pink").json["person"]["id"]
+    pid = make(client, "Alex", color="pink").json["person"]["id"]
     r = client.put(f"/admin/api/people/{pid}", json={"name": name})
     assert r.status_code == 400 and r.json == {"error": NAME_MSG}
-    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Alice"]
+    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Alex"]
 
 
 def test_update_validates_like_create(client):
-    pid = make(client, "Alice", color="pink").json["person"]["id"]
+    pid = make(client, "Alex", color="pink").json["person"]["id"]
     for body, msg in [({"name": "Kids"}, RESERVED_MSG), ({"name": ""}, NAME_MSG),
                       ({"kind": "teen"}, "kind must be adult or kid."),
                       ({"color": "teal"}, "color must be one of green, blue, red, pink, purple.")]:
@@ -362,13 +362,13 @@ def test_update_validates_like_create(client):
 
 
 def test_duplicate_name_case_insensitive(client):
-    make(client, "Midge")
-    r = make(client, "midge")
-    assert r.status_code == 400 and r.json == {"error": "A person named Midge already exists."}
-    pid = make(client, "Alice", color="pink").json["person"]["id"]
-    r = client.put(f"/admin/api/people/{pid}", json={"name": "MIDGE"})
-    assert r.status_code == 400 and r.json == {"error": "A person named Midge already exists."}
-    assert client.put(f"/admin/api/people/{pid}", json={"name": "ALICE"}).status_code == 200  # own name
+    make(client, "Jordan")
+    r = make(client, "jordan")
+    assert r.status_code == 400 and r.json == {"error": "A person named Jordan already exists."}
+    pid = make(client, "Alex", color="pink").json["person"]["id"]
+    r = client.put(f"/admin/api/people/{pid}", json={"name": "JORDAN"})
+    assert r.status_code == 400 and r.json == {"error": "A person named Jordan already exists."}
+    assert client.put(f"/admin/api/people/{pid}", json={"name": "ALEX"}).status_code == 200  # own name
 
 
 def test_ninth_active_person_refused(client):
@@ -384,7 +384,7 @@ def test_ninth_active_person_refused(client):
 
 
 def test_delete_without_attendance(client):
-    pid = make(client, "Midge").json["person"]["id"]
+    pid = make(client, "Jordan").json["person"]["id"]
     r = client.delete(f"/admin/api/people/{pid}")
     assert r.status_code == 200 and r.json == {"ok": True, "deleted_id": pid}
     assert client.get("/admin/api/people").json["people"] == []
@@ -395,12 +395,12 @@ def test_delete_with_attendance_refused(client):
     ids = seed_people(con)
     tid = seed_title(con, 155, watched=("2026-11-07",))
     wid = con.execute("SELECT id FROM watches WHERE title_id=?", (tid,)).fetchone()[0]
-    con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, ids["Midge"]))
+    con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, ids["Jordan"]))
     con.commit()
-    r = client.delete(f"/admin/api/people/{ids['Midge']}")
-    assert r.status_code == 400 and r.json == {"error": "Midge is on 1 watches. Deactivate them instead."}
+    r = client.delete(f"/admin/api/people/{ids['Jordan']}")
+    assert r.status_code == 400 and r.json == {"error": "Jordan is on 1 watches. Deactivate them instead."}
     people = {p["name"]: p for p in client.get("/admin/api/people").json["people"]}
-    assert people["Midge"]["watch_count"] == 1 and people["Nick"]["watch_count"] == 0
+    assert people["Jordan"]["watch_count"] == 1 and people["Nick"]["watch_count"] == 0
 
 
 def test_unknown_id_404(client):
@@ -431,33 +431,33 @@ def test_anonymous_401_and_no_public_route(anon):
 
 
 def test_sort_order_defaults_to_next(client):
-    orders = [make(client, n).json["person"]["sort_order"] for n in ("Nick", "Lauren", "Midge")]
+    orders = [make(client, n).json["person"]["sort_order"] for n in ("Nick", "Sam", "Jordan")]
     assert orders == [0, 1, 2]
-    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Nick", "Lauren", "Midge"]
+    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Nick", "Sam", "Jordan"]
 
 
 def test_list_is_ordered_by_sort_order_then_id(client):
-    make(client, "Midge", sort_order=5)
-    make(client, "Alice", color="pink", sort_order=1)
-    make(client, "Paige", color="purple", sort_order=1)
-    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Alice", "Paige", "Midge"]
+    make(client, "Jordan", sort_order=5)
+    make(client, "Alex", color="pink", sort_order=1)
+    make(client, "Riley", color="purple", sort_order=1)
+    assert [p["name"] for p in client.get("/admin/api/people").json["people"]] == ["Alex", "Riley", "Jordan"]
 
 
 def test_list_people_active_only(client):
     ids = seed_people(db())
-    client.put(f"/admin/api/people/{ids['Paige']}", json={"active": False})
-    assert [p["name"] for p in matinee.list_people(db(), active_only=True)] == ["Nick", "Lauren", "Midge", "Alice"]
+    client.put(f"/admin/api/people/{ids['Riley']}", json={"active": False})
+    assert [p["name"] for p in matinee.list_people(db(), active_only=True)] == ["Nick", "Sam", "Jordan", "Alex"]
     assert len(matinee.list_people(db())) == 5
 
 
 # ------------------------------------------------------------------ the rated "Who watched" default (issue 50)
-# Scenario: Nick and Lauren are the adults, Midge, Alice and Paige the kids. Amélie is TMDB R, The Dark Knight
+# Scenario: Nick and Sam are the adults, Jordan, Alex and Riley the kids. Amélie is TMDB R, The Dark Knight
 # PG-13, The Princess Bride PG, Toy Story G and Kantara has no certification.
 
 import datetime as _dt
 
-_ADULTS = ["Nick", "Lauren"]
-_EVERYONE = ["Nick", "Lauren", "Midge", "Alice", "Paige"]
+_ADULTS = ["Nick", "Sam"]
+_EVERYONE = ["Nick", "Sam", "Jordan", "Alex", "Riley"]
 
 
 def _log_names(client, tmdb_id, override=None, **body):
@@ -491,7 +491,7 @@ def test_rated_default_from_the_page(client, tmdb_id, override, who):
 
 def test_rated_default_explicit_attendees_win(client):
     seed_people(db())
-    assert _log_names(client, 194, attendees=["Nick", "Midge"]) == ["Nick", "Midge"]
+    assert _log_names(client, 194, attendees=["Nick", "Jordan"]) == ["Nick", "Jordan"]
     assert _log_names(client, 155, attendees=_EVERYONE) == _EVERYONE
 
 
@@ -505,12 +505,12 @@ def test_rated_default_is_everyone_when_no_adult_is_active(client):
     ids = seed_people(db())
     for name in _ADULTS:
         client.put(f"/admin/api/people/{ids[name]}", json={"active": False})
-    assert _log_names(client, 194) == ["Midge", "Alice", "Paige"]
+    assert _log_names(client, 194) == ["Jordan", "Alex", "Riley"]
 
 
 def test_rated_default_skips_an_inactive_adult_and_an_inactive_kid_stays_out(client):
     ids = seed_people(db())
-    client.put(f"/admin/api/people/{ids['Lauren']}", json={"active": False})
+    client.put(f"/admin/api/people/{ids['Sam']}", json={"active": False})
     assert _log_names(client, 194) == ["Nick"]
 
 

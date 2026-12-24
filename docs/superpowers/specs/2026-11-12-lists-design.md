@@ -100,7 +100,7 @@ List object (`lists.list_out`), the same on `/api` and `/admin/api`:
 | Route | Auth | Body / answer |
 |-------|------|---------------|
 | `GET /api/lists`, `/admin/api/lists` | public (`PUBLIC_VIEW`) / editor | `{"today": "2026-12-05", "lists": [list, …]}` in `sort_order, id` order |
-| `GET /api/lists/<id>`, `/admin/api/lists/<id>` | public / editor | list + `"titles": [{"id", "title", "year", "poster_url", "formats", "owned", "added_at"}]`; editor adds `"seen_by": ["Nick", "Lauren"]` per title when people exist; 404 unknown |
+| `GET /api/lists/<id>`, `/admin/api/lists/<id>` | public / editor | list + `"titles": [{"id", "title", "year", "poster_url", "formats", "owned", "added_at"}]`; editor adds `"seen_by": ["Nick", "Sam"]` per title when people exist; 404 unknown |
 | `GET /api/titles/<id>` (both prefixes) | as today | adds `"lists": [{"id", "name", "kind", "in_season"}]` |
 | `POST /admin/api/lists` | editor | `{"name": "Christmas", "season_start": "11-25", "season_end": "01-01"}` → 201 `{"ok": true, "list": …}` |
 | `PUT /admin/api/lists/<id>` | editor | any of `name`, `kind`, `season_start`, `season_end`, `sort_order` → `{"ok": true, "list": …}` |

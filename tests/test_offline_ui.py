@@ -1,7 +1,7 @@
 """Playwright: the service worker (static/sw.js) in Chromium at phone width.
 
 Scenario: The Dark Knight (TMDB 155), Inception (27205) and Toy Story (862) are on the shelf; The Dark Knight has a
-watch with the note "girls loved it" that Midge attended. A visitor opens https://movies.example.com/, goes into a
+watch with the note "girls loved it" that Jordan attended. A visitor opens https://movies.example.com/, goes into a
 shop with no signal, reloads and searches for "The Dark Knight". An editor's phone (LAN_EDIT, so 127.0.0.1 is an
 editor) browses the same titles under /admin and under /, and nothing editor-only reaches any cache. A private
 instance (PUBLIC_VIEW=0) keeps only the shell. A deploy that changes one module replaces the precache.
@@ -23,7 +23,7 @@ import app as core  # noqa: E402
 from conftest import seed_people, seed_title  # noqa: E402
 
 NOTE = "girls loved it"
-KID = "Midge"
+KID = "Jordan"
 PHONE = {"width": 412, "height": 915}
 
 

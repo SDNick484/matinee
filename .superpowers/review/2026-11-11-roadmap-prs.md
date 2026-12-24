@@ -90,10 +90,10 @@ A request with **no** Host header falls back to `SERVER_NAME`; under gunicorn bo
 | `GET /admin/api/titles/<id>` | yes | `attendance`, `attendees` (ids), `seen_by` (ids) | editors, read key |
 | grid `/api/titles`, `/admin/api/titles` | never selected (`CARD_SELECT`) | `unseen_by` / `attendance` filters: editor only; public 400 | as stated |
 | `/api/stats`, `/api/facets`, `/api/locations` | counts only | none | anyone |
-| `/api/recommendations`, all six modes | none; reason text uses household watches | `audience` → public 400 (`people_params_refused`, `app.py:1251-1255`); with an audience the editor reason names people ("New to Midge and Alice") and results carry `seen_by` names | editors, read key |
+| `/api/recommendations`, all six modes | none; reason text uses household watches | `audience` → public 400 (`people_params_refused`, `app.py:1251-1255`); with an audience the editor reason names people ("New to Jordan and Alex") and results carry `seen_by` names | editors, read key |
 | `GET /admin/api/export.csv` | not exported (tested) | none | editors, read key |
 | Ask (`/admin/api/ask`) | tool results carry notes and names to Anthropic (README discloses it) | yes | editors only (key identities refused, `ask.py:396-397`) |
-| Error messages | — | `Unknown person: 99. People: Nick, Lauren, …` on `/admin/api` only; public gets `Sign in to pick for specific people.` | as stated |
+| Error messages | — | `Unknown person: 99. People: Nick, Sam, …` on `/admin/api` only; public gets `Sign in to pick for specific people.` | as stated |
 | MCP REST, no key (`/api`) | none | none (server 400) | — |
 | MCP REST, read or API key | yes | names (client maps ids → names) | the MCP caller |
 | MCP DB mode / Ask's LocalClient | yes | names | the MCP caller |
@@ -170,7 +170,7 @@ Nothing runs nowhere. Dependabot majors (`actions/checkout@v7`, `actions/setup-p
 
 ### 2.13 One definition of "seen" (lead 13)
 
-`recommend.SEEN_CTE` (`recommend.py:90-100`) and its Python twin `attendance_of` (`:124-133`) are the only definitions. Consumers: grid `unseen_by` (`app.py:1365-1376`), recommender (`recommend.py`), editor detail (`watch_attendance`, `title_seen_by`), MCP DB mode (`mcp_server.py:_db_attendance`, `search_collection`), MCP REST (server), Ask (`LocalClient` = DB mode). The grid's `watched=` filter and `forgotten_gems` without an audience use household watches on purpose. Probed with people seeded: Princess Bride's `10+ Years` watch → `assumed_adults`, `seen_by [1, 2]`; a 2014 watch → `assumed_adults`; Paige deactivated → `audience=kids` = Midge, Alice; `audience=5` (inactive Paige) → 200; `audience=99` and `unseen_by=99` → 400 `Unknown person: 99. People: …`. A person with recorded watches cannot be deleted (`delete_person` 400). **Verified.**
+`recommend.SEEN_CTE` (`recommend.py:90-100`) and its Python twin `attendance_of` (`:124-133`) are the only definitions. Consumers: grid `unseen_by` (`app.py:1365-1376`), recommender (`recommend.py`), editor detail (`watch_attendance`, `title_seen_by`), MCP DB mode (`mcp_server.py:_db_attendance`, `search_collection`), MCP REST (server), Ask (`LocalClient` = DB mode). The grid's `watched=` filter and `forgotten_gems` without an audience use household watches on purpose. Probed with people seeded: Princess Bride's `10+ Years` watch → `assumed_adults`, `seen_by [1, 2]`; a 2014 watch → `assumed_adults`; Riley deactivated → `audience=kids` = Jordan, Alex; `audience=5` (inactive Riley) → 200; `audience=99` and `unseen_by=99` → 400 `Unknown person: 99. People: …`. A person with recorded watches cannot be deleted (`delete_person` 400). **Verified.**
 
 ### 2.14 Parked items in the ledger (lead 14)
 
@@ -272,12 +272,12 @@ Run as root on the Matinee host unless noted. `movies.example.com` / `mcp.exampl
 | H5 | `rc-service matinee restart` brings `matinee-mcp` back | `rc-service matinee restart; sleep 3; rc-service matinee-mcp status; wget -qO- "http://$(sed -n 's/^MCP_HTTP_BIND=//p' /etc/conf.d/matinee):8719/healthz"` | `status: started`, health JSON. If stopped: `rc-service matinee-mcp start` and note that a matinee restart needs both. |
 | H6 | No person name in the access log | `grep -nE 'audience=\|unseen_by=' /var/log/matinee.log \| grep -vE '(audience\|unseen_by)=(everyone\|adults\|kids\|[0-9,%2C]+)(&\| )' \| head` | No output. |
 | H7 | Ask near gunicorn's 60 s timeout | Signed in on the phone, Ask: *"Compare every Harry Potter and Toy Story film we own, which ones have the kids not seen, and where is each on the shelf?"*; then `sqlite3 /var/lib/matinee/matinee.db "SELECT datetime(ts,'unixepoch','localtime'), rounds, status FROM ask_log ORDER BY id DESC LIMIT 3"` and `grep -i 'WORKER TIMEOUT' /var/log/matinee.log` | An answer (or a JSON "unavailable" error, not a Cloudflare 502), `status` `ok` or `timeout`, and no `WORKER TIMEOUT`. |
-| H8 | First people and a watch from an Android phone | Phone, `https://movies.example.com/admin` → People: add Nick, Lauren (adult), Midge, Alice, Paige (kid). Open *The Princess Bride* → tap **10+ Years**, leave the toggles as switched (kids off) → **Log**. | Watch row shows N and L dots. `sqlite3 /var/lib/matinee/matinee.db "SELECT p.name FROM watch_people wp JOIN people p ON p.id=wp.person_id WHERE wp.watch_id=(SELECT max(id) FROM watches)"` → `Nick`, `Lauren`. Then **Watched Today** on any title → all five dots. |
+| H8 | First people and a watch from an Android phone | Phone, `https://movies.example.com/admin` → People: add Nick, Sam (adult), Jordan, Alex, Riley (kid). Open *The Princess Bride* → tap **10+ Years**, leave the toggles as switched (kids off) → **Log**. | Watch row shows N and L dots. `sqlite3 /var/lib/matinee/matinee.db "SELECT p.name FROM watch_people wp JOIN people p ON p.id=wp.person_id WHERE wp.watch_id=(SELECT max(id) FROM watches)"` → `Nick`, `Sam`. Then **Watched Today** on any title → all five dots. |
 | H9 | Weekly restore test is scheduled and passes | `ls -l /etc/periodic/weekly/matinee-restore-test; crontab -l \| grep weekly; /etc/periodic/weekly/matinee-restore-test; echo $?; tail -n1 /var/log/ops.log` | Executable, a `run-parts /etc/periodic/weekly` line, exit `0`, `matinee-restore-test: ok <date>: integrity ok, N titles, M copies`. |
 | H10 | Root-run refresh did not leave root-owned DB files | `ls -l /var/lib/matinee/ \| grep -E 'matinee\.db(-wal\|-shm)?$'` | All owned by `matinee`. Root-owned `-wal`/`-shm` while the app is up → F12 is real; `rc-service matinee restart` clears it. |
 | H11 | Watches over ten years old logged since PR #29 with kids recorded (R21 and D2 do not rewrite them) | `sqlite3 -header /var/lib/matinee/matinee.db "SELECT w.id, t.title, coalesce(w.watched_date, w.date_bucket) AS watched, w.created_at, group_concat(p.name, ', ') AS kids FROM watches w JOIN titles t ON t.id=w.title_id JOIN watch_people wp ON wp.watch_id=w.id JOIN people p ON p.id=wp.person_id WHERE (w.date_bucket='over_10_years' OR w.watched_date < date('now','-10 years')) AND p.kind='kid' GROUP BY w.id ORDER BY w.created_at"` | Each row is a watch to check by hand: if the kids were not there, open the title, tap its dots, switch them off, Save. Empty = nothing to do. |
-| H12 | Connector from the phone | Claude app on the Pixel → Settings → Connectors → add `https://mcp.example.com/matinee/mcp`, sign in through Access; ask *"Has Paige seen The Princess Bride?"* | Tools listed (7 at `none`, 9 at `log`); answer "no" after H8, via `get_movie` (`not_seen_by` includes Paige). |
-| H13 | MCP access log has no names | `grep -ciE 'nick\|lauren\|midge\|alice\|paige' /var/log/matinee-mcp.log` | `0` |
+| H12 | Connector from the phone | Claude app on the Pixel → Settings → Connectors → add `https://mcp.example.com/matinee/mcp`, sign in through Access; ask *"Has Riley seen The Princess Bride?"* | Tools listed (7 at `none`, 9 at `log`); answer "no" after H8, via `get_movie` (`not_seen_by` includes Riley). |
+| H13 | MCP access log has no names | `grep -ciE 'nick\|sam\|jordan\|alex\|riley' /var/log/matinee-mcp.log` | `0` |
 
 ---
 
@@ -285,7 +285,7 @@ Run as root on the Matinee host unless noted. `movies.example.com` / `mcp.exampl
 
 - **F2 (R21) UX.** With people set up, a bucket button now *chooses* a bucket: the toggles switch to its default
   (kids off for "10+ Years"), the editor can switch anyone back on, and a 44 px **Log 10+ Years** button sends it.
-  That second tap is what makes "switch Midge back on" possible; without people the buckets still log on one tap.
+  That second tap is what makes "switch Jordan back on" possible; without people the buckets still log on one tap.
   Every log sends `attendees` only when the toggles differ from the default for that log, so an untouched form
   leaves the choice to `app.default_attendees`. MCP `log_watch` gained `date_bucket` so both modes can log the
   bucket at all.

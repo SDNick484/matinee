@@ -16,10 +16,10 @@ sync_api = pytest.importorskip("playwright.sync_api")
 ME = {"editor": True, "email": "lan", "tmdb": False, "ask": True}
 PEOPLE = [
     {"id": 1, "name": "Nick", "kind": "adult", "color": "green", "sort_order": 0, "active": True, "watch_count": 41},
-    {"id": 2, "name": "Lauren", "kind": "adult", "color": "blue", "sort_order": 1, "active": True, "watch_count": 38},
-    {"id": 3, "name": "Midge", "kind": "kid", "color": "red", "sort_order": 2, "active": True, "watch_count": 29},
-    {"id": 4, "name": "Alice", "kind": "kid", "color": "pink", "sort_order": 3, "active": True, "watch_count": 27},
-    {"id": 5, "name": "Paige", "kind": "kid", "color": "purple", "sort_order": 4, "active": True, "watch_count": 27},
+    {"id": 2, "name": "Sam", "kind": "adult", "color": "blue", "sort_order": 1, "active": True, "watch_count": 38},
+    {"id": 3, "name": "Jordan", "kind": "kid", "color": "red", "sort_order": 2, "active": True, "watch_count": 29},
+    {"id": 4, "name": "Alex", "kind": "kid", "color": "pink", "sort_order": 3, "active": True, "watch_count": 27},
+    {"id": 5, "name": "Riley", "kind": "kid", "color": "purple", "sort_order": 4, "active": True, "watch_count": 27},
 ]
 TITLE = {
     "id": 1, "title": "The Dark Knight", "year": 2008, "runtime": 152, "user_rating": 9.5, "seen_by": [1, 2],
@@ -146,7 +146,7 @@ def test_who_watched_log_and_row_editor_at_412_and_360(server, browser):
     assert page.locator("#who-summary").inner_text() == "Everyone"
     assert all(round(toggles.nth(i).bounding_box()["height"], 2) >= 44 for i in range(5))
 
-    # turn Midge, Alice and Paige off: attendees [1, 2]
+    # turn Jordan, Alex and Riley off: attendees [1, 2]
     for pid in (3, 4, 5):
         page.click(f'#who-watched-row .person-toggle[data-person-id="{pid}"]')
     _mark_stale(page)
@@ -189,7 +189,7 @@ def test_who_watched_log_and_row_editor_at_412_and_360(server, browser):
     assert old.locator(".person-unknown").inner_text() == "?"
     assert "assumed adults" in old.inner_text()
 
-    # row editor: toggles preselected N, L; turn Midge on and Save
+    # row editor: toggles preselected N, L; turn Jordan on and Save
     old.locator(".watch-who-btn").click()
     ed = old.locator(".watch-who-editor .person-toggle")
     assert [ed.nth(i).get_attribute("aria-pressed") for i in range(5)] == ["true", "true", "false", "false", "false"]
@@ -215,7 +215,7 @@ def test_who_watched_log_and_row_editor_at_412_and_360(server, browser):
 
 
 def test_row_editor_cancel_error_and_inactive_person(server, browser):
-    people = [dict(p, active=p["id"] != 5) for p in PEOPLE]          # Paige is inactive
+    people = [dict(p, active=p["id"] != 5) for p in PEOPLE]          # Riley is inactive
     page, posts, puts, errors = _open(browser, server, people, width=360, put_status=400)
     assert page.locator("#who-watched-row .person-toggle").count() == 4    # log row: active people only
 
@@ -285,7 +285,7 @@ def test_expanded_row_keeps_its_place_after_cancel_and_save(server, browser):
 
 AUDIENCE_KEY = "matinee.movieNight.audience"
 PICK = {"id": 7, "title": "Paddington 2", "year": 2017, "runtime": 104, "formats": ["Blu-ray"], "genres": [],
-        "certification": "PG", "reason": "Nobody in the audience has seen it", "seen_by": ["Nick", "Lauren"]}
+        "certification": "PG", "reason": "Nobody in the audience has seen it", "seen_by": ["Nick", "Sam"]}
 
 
 def _wait(page, cond, what="condition"):
@@ -343,7 +343,7 @@ def test_movie_night_audience_kids_custom_and_no_overflow(server, browser):
     row.locator('[data-audience="kids"]').click()
     _wait(page, lambda: len(recs) == 2, "kids request")
     assert recs[1].startswith("http") and "/admin/api/recommendations?" in recs[1] and "audience=kids" in recs[1]
-    page.wait_for_selector(".movie-night-seen-by .person-dot")             # Nick and Lauren have seen it
+    page.wait_for_selector(".movie-night-seen-by .person-dot")             # Nick and Sam have seen it
     assert page.locator(".movie-night-seen-by .person-dot").count() == 2
     assert page.evaluate(f"localStorage.getItem({AUDIENCE_KEY!r})") == "kids"
 
@@ -380,7 +380,7 @@ def test_movie_night_stale_audience_falls_back(server, browser):
     """A stored audience the server rejects (here: the first call answers 400 Unknown person) falls back once."""
     def rec(n, url):
         if n == 1:
-            return 400, {"error": "Unknown person: 99. People: Nick, Lauren, Midge, Alice, Paige."}
+            return 400, {"error": "Unknown person: 99. People: Nick, Sam, Jordan, Alex, Riley."}
         return 200, {"results": [PICK]}
 
     # "3" is an active person locally, but the server (stub) no longer knows the audience it names
@@ -396,12 +396,12 @@ def test_movie_night_stale_audience_falls_back(server, browser):
 
 
 def test_movie_night_stale_audience_with_inactive_id_is_filtered(server, browser):
-    people = [dict(p, active=p["id"] != 5) for p in PEOPLE]        # Paige is deactivated
+    people = [dict(p, active=p["id"] != 5) for p in PEOPLE]        # Riley is deactivated
     page, recs, _, errors = _open_grid(browser, server, people, stored="4,5")
     _open_picker(page, recs)
-    assert "audience=4" in recs[0] and "5" not in recs[0].split("audience=")[1]    # only Alice goes out
+    assert "audience=4" in recs[0] and "5" not in recs[0].split("audience=")[1]    # only Alex goes out
     toggles = page.locator("#movie-night-audience-custom .person-toggle")
-    assert toggles.count() == 4                                    # no resurrected Paige
+    assert toggles.count() == 4                                    # no resurrected Riley
     # nothing left after filtering: Everyone
     page.close()
     page, recs, _, errors = _open_grid(browser, server, people, stored="5")
@@ -461,7 +461,7 @@ def test_grid_unseen_by_and_unknown_attendance_filters(server, browser):
     page.click("#popover-watched .filter-btn")
     group = page.locator("#popover-watched")
     labels = [t.strip() for t in group.locator('input[data-facet="unseen_by"] + span').all_inner_texts()]
-    assert labels == ["Everyone", "Adults", "Kids", "Nick", "Lauren", "Midge", "Alice", "Paige"]
+    assert labels == ["Everyone", "Adults", "Kids", "Nick", "Sam", "Jordan", "Alex", "Riley"]
     assert group.locator('input[data-facet="attendance"]').count() == 1
     who = group.locator(".popover-item-who")
     assert who.count() == 9 and all(round(who.nth(i).bounding_box()["height"], 2) >= 44 for i in range(who.count()))
@@ -505,7 +505,7 @@ def test_grid_watched_popover_unchanged_without_people(server, browser):
 
 # --- final review fixes: people filters in the hash, pick-card dots, popover rows, People in Settings --------------
 
-UNKNOWN_7 = "Unknown person: 7. People: Nick, Lauren, Midge, Alice, Paige."
+UNKNOWN_7 = "Unknown person: 7. People: Nick, Sam, Jordan, Alex, Riley."
 
 
 def _row_min_heights(page, popover):
@@ -579,7 +579,7 @@ def test_editor_people_filter_400_does_not_loop(server, browser):
 
 
 def _audience_reply(seen_by):
-    kids = [{"id": 3, "name": "Midge"}, {"id": 4, "name": "Alice"}, {"id": 5, "name": "Paige"}]
+    kids = [{"id": 3, "name": "Jordan"}, {"id": 4, "name": "Alex"}, {"id": 5, "name": "Riley"}]
 
     def rec(n, url):
         if "audience=kids" in url:
@@ -589,7 +589,7 @@ def _audience_reply(seen_by):
 
 
 def test_pick_card_hides_seen_by_when_only_the_audience_has_seen_it(server, browser):
-    page, recs, _, errors = _open_grid(browser, server, PEOPLE, stored="kids", rec=_audience_reply(["Midge"]))
+    page, recs, _, errors = _open_grid(browser, server, PEOPLE, stored="kids", rec=_audience_reply(["Jordan"]))
     _open_picker(page, recs)
     assert "audience=kids" in recs[0]
     page.wait_for_selector(".movie-night-title")
@@ -598,7 +598,7 @@ def test_pick_card_hides_seen_by_when_only_the_audience_has_seen_it(server, brow
 
 
 def test_pick_card_shows_only_people_outside_the_audience(server, browser):
-    page, recs, _, errors = _open_grid(browser, server, PEOPLE, stored="kids", rec=_audience_reply(["Nick", "Midge"]))
+    page, recs, _, errors = _open_grid(browser, server, PEOPLE, stored="kids", rec=_audience_reply(["Nick", "Jordan"]))
     _open_picker(page, recs)
     page.wait_for_selector(".movie-night-seen-by .person-dot")
     dots = page.locator(".movie-night-seen-by .person-dot")
@@ -649,12 +649,12 @@ def test_people_added_in_settings_show_on_the_title_page(server, browser):
     assert page.locator("#btn-header-settings").get_attribute("aria-current") == "page"
     add = page.locator("#add-person-form button[type=submit]")
     assert round(add.bounding_box()["height"], 2) >= 44
-    page.fill("#person-add-name", "Midge")
+    page.fill("#person-add-name", "Jordan")
     page.select_option("#person-add-kind", "kid")
     add.click()
-    page.wait_for_selector('#settings-people-body .people-row .people-name[aria-label="Name for Midge"]')
+    page.wait_for_selector('#settings-people-body .people-row .people-name[aria-label="Name for Jordan"]')
 
-    # back on the title, the Who watched row now has Midge (the title page is drawn fresh on every visit)
+    # back on the title, the Who watched row now has Jordan (the title page is drawn fresh on every visit)
     n = len(title_gets)
     page.go_back()
     page.wait_for_function("document.querySelector('#who-watched-row .person-toggle')")
@@ -685,7 +685,7 @@ def test_a_change_in_settings_is_saved_and_the_section_redrawn(server, browser):
 
 def test_ten_plus_years_switches_the_kids_off_and_sends_only_a_change(server, browser):
     """Ruling R21. Logging The Princess Bride as "10+ Years" with nothing changed sends no attendees (the server
-    records Nick and Lauren); switching Midge back on sends the two adults and Midge. Today still means everyone."""
+    records Nick and Sam); switching Jordan back on sends the two adults and Jordan. Today still means everyone."""
     page, posts, puts, errors = _open(browser, server, PEOPLE)
     toggles = page.locator("#who-watched-row .person-toggle")
     pressed = lambda: [toggles.nth(i).get_attribute("aria-pressed") for i in range(5)]  # noqa: E731
@@ -699,7 +699,7 @@ def test_ten_plus_years_switches_the_kids_off_and_sends_only_a_change(server, br
     assert posts[-1] == {"date_bucket": "over_10_years"}
 
     page.click('.btn-watch-bucket[data-bucket="over_10_years"]')
-    page.click('#who-watched-row .person-toggle[data-person-id="3"]')     # Midge back on
+    page.click('#who-watched-row .person-toggle[data-person-id="3"]')     # Jordan back on
     _mark_stale(page)
     page.click("#btn-log-bucket")
     _settled(page, posts, 2)
@@ -750,7 +750,7 @@ def test_an_old_date_switches_the_kids_off_like_ten_plus_years(server, browser):
     assert posts[-1] == {"watched_date": old}
 
     page.fill("#input-watch-date", old)
-    page.click('#who-watched-row .person-toggle[data-person-id="3"]')     # Midge was there after all
+    page.click('#who-watched-row .person-toggle[data-person-id="3"]')     # Jordan was there after all
     _mark_stale(page)
     page.click("#btn-log-watch")
     _settled(page, posts, 2)
@@ -772,7 +772,7 @@ def _pressed(page):
 
 
 def test_who_watched_starts_with_the_kids_off_on_an_r_movie_and_on_for_pg(server, browser, monkeypatch):
-    """Issue 50: Amelie (R) starts with Nick and Lauren only, and Watched Today sends no attendees because the toggles
+    """Issue 50: Amelie (R) starts with Nick and Sam only, and Watched Today sends no attendees because the toggles
     match the default; Hocus Pocus (PG) starts with everyone."""
     monkeypatch.setitem(TITLE, "title", "Amélie")
     monkeypatch.setitem(TITLE, "certification", "R")
@@ -809,7 +809,7 @@ def test_certification_override_resets_the_toggles_unless_changed_by_hand(server
     page.select_option("#cert-override", "")                                 # back to PG: everyone
     page.wait_for_function("document.querySelectorAll('#who-watched-row .person-toggle[aria-pressed=false]').length === 0")
 
-    page.click('#who-watched-row .person-toggle[data-person-id="5"]')        # Paige was away: changed by hand
+    page.click('#who-watched-row .person-toggle[data-person-id="5"]')        # Riley was away: changed by hand
     page.select_option("#cert-override", "R")
     page.wait_for_selector("#cert-override option[value=R]:checked", state="attached")
     page.wait_for_timeout(200)

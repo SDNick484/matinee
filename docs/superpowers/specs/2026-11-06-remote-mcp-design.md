@@ -27,7 +27,7 @@ Claude's connectors are called from Anthropic's cloud, so Tailscale-only is not 
 ### Non-goals
 
 - Our own OAuth server, API-key-in-header auth, or any auth the origin invents (§2, decision 1).
-- Per-person identity (Lauren's ratings vs Nick's) — needs the backlog's per-person feature.
+- Per-person identity (Sam's ratings vs Nick's) — needs the backlog's per-person feature.
 - Syncing shared code through `mcp-server-shared` (§2, decision 4).
 - Exposing the SQLite file to the MCP service (it runs REST-only).
 - A Docker deployment.

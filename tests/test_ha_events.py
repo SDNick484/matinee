@@ -207,11 +207,11 @@ def test_editing_attendees_afterwards_never_fires(client, posts):
     ids = seed_people(db())
     watch_id = log(client, watched_date=TODAY, attendees=["Nick"]).get_json()["watch"]["id"]
     assert len(posts) == 1
-    res = client.put(f"/admin/api/titles/42/watches/{watch_id}/attendees", json={"attendees": ["Nick", "Alice"]})
+    res = client.put(f"/admin/api/titles/42/watches/{watch_id}/attendees", json={"attendees": ["Nick", "Alex"]})
     assert res.status_code == 200
     assert client.put("/admin/api/titles/42/rating", json={"rating": 8.5}).status_code == 200
     assert len(posts) == 1
-    assert ids["Alice"]
+    assert ids["Alex"]
 
 
 def test_a_rejected_watch_does_not_fire(client, posts):
@@ -296,15 +296,15 @@ def test_a_malformed_url_is_a_warning_not_a_500(client, caplog, monkeypatch):
 def test_payload_carries_no_notes_people_or_attendance(client, posts):
     seed_paddington()
     ids = seed_people(db())
-    res = log(client, watched_date=TODAY, notes="Paige fell asleep before the marmalade sandwich; pizza night",
-              attendees=["Nick", "Lauren", "Alice", "Paige"])
+    res = log(client, watched_date=TODAY, notes="Riley fell asleep before the marmalade sandwich; pizza night",
+              attendees=["Nick", "Sam", "Alex", "Riley"])
     assert res.status_code == 200
     # the editor's own response does carry them: they are editor-only data, not secret from the editor
-    assert res.get_json()["watch"]["notes"].startswith("Paige fell asleep")
+    assert res.get_json()["watch"]["notes"].startswith("Riley fell asleep")
     body = posts[0]["body"]
     assert set(body) == PAYLOAD_KEYS
     text = json.dumps(body, ensure_ascii=False)
-    for needle in ("pizza", "marmalade", "asleep", "Nick", "Lauren", "Midge", "Alice", "Paige"):
+    for needle in ("pizza", "marmalade", "asleep", "Nick", "Sam", "Jordan", "Alex", "Riley"):
         assert needle not in text, needle
     # no person id rides along under any key: the only integers are the year, runtime and title id
     assert sorted(v for v in body.values() if isinstance(v, int) and not isinstance(v, bool)) == [42, 103, 2017]

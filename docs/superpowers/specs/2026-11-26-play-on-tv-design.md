@@ -6,7 +6,7 @@ Assistant automation, one new MCP tool. Planned as five small PRs (§11).
 
 ## 1. Intent
 
-Nick or Lauren, on a phone or a laptop, deciding what to watch. A film comes up on the main page or in the Movie
+Nick or Sam, on a phone or a laptop, deciding what to watch. A film comes up on the main page or in the Movie
 Night picker, and one tap should put it on the Family Room TV: the film itself on YouTube when we own a digital
 copy there (through Movies Anywhere), or the TV set up for the disc with the shelf shown.
 

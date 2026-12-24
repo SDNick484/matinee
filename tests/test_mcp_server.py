@@ -777,10 +777,10 @@ def _seed_family(test_env):
     from conftest import seed_people, seed_title
     con = db()
     people = seed_people(con)
-    toy = seed_title(con, 862)          # Toy Story: Nick and Lauren only
-    inside = seed_title(con, 150540)    # Inside Out: Midge and Nick
+    toy = seed_title(con, 862)          # Toy Story: Nick and Sam only
+    inside = seed_title(con, 150540)    # Inside Out: Jordan and Nick
     wall = seed_title(con, 10681)       # WALL·E: nobody
-    for title, who in ((toy, ("Nick", "Lauren")), (inside, ("Midge", "Nick"))):
+    for title, who in ((toy, ("Nick", "Sam")), (inside, ("Jordan", "Nick"))):
         wid = con.execute("INSERT INTO watches (title_id, watched_date) VALUES (?, '2025-01-01')", (title,)).lastrowid
         for name in who:
             con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, people[name]))
@@ -812,7 +812,7 @@ def test_list_people_db_and_rest(test_env, monkeypatch):
     _seed_family(test_env)
     direct = mcp_server.MatineeClient(db_path=str(test_env)).list_people()
     rest = _admin_rest_client(monkeypatch).list_people()
-    assert [p["name"] for p in direct] == ["Nick", "Lauren", "Midge", "Alice", "Paige"]
+    assert [p["name"] for p in direct] == ["Nick", "Sam", "Jordan", "Alex", "Riley"]
     assert direct[0] == {"id": direct[0]["id"], "name": "Nick", "kind": "adult", "color": "green", "active": True}
     assert set(direct[2]) == {"id", "name", "kind", "color", "active"}
     assert rest == direct
@@ -821,31 +821,31 @@ def test_list_people_db_and_rest(test_env, monkeypatch):
 def test_audience_db_matches_rest(test_env, monkeypatch):
     _seed_family(test_env)
     rest_client = _admin_rest_client(monkeypatch)
-    for mode, audience in (("never_watched", "kids"), ("never_watched", "Alice,Paige"),
+    for mode, audience in (("never_watched", "kids"), ("never_watched", "Alex,Riley"),
                            ("forgotten_gems", "adults"), ("never_watched", "everyone")):
         direct = mcp_server.MatineeClient(db_path=str(test_env)).get_recommendations(
             mode=mode, audience=audience, limit=50)
         rest = rest_client.get_recommendations(mode=mode, audience=audience, limit=50)
         assert direct["audience"] == rest["audience"], audience
-        assert not [p for _, p in rest_client.requested if "Alice" in p or "Paige" in p]   # ids went out (I3)
+        assert not [p for _, p in rest_client.requested if "Alex" in p or "Riley" in p]   # ids went out (I3)
         assert [(r["id"], r["seen_by"]) for r in direct["results"]] == \
                [(r["id"], r["seen_by"]) for r in rest["results"]], audience
     kids = mcp_server.MatineeClient(db_path=str(test_env)).get_recommendations(
         mode="never_watched", audience="kids", limit=50)
-    assert [r["title"] for r in kids["results"]] == ["WALL·E", "Toy Story"]  # Inside Out has Midge in it
+    assert [r["title"] for r in kids["results"]] == ["WALL·E", "Toy Story"]  # Inside Out has Jordan in it
 
 
 def test_unseen_by_db_matches_rest(test_env, monkeypatch):
     _seed_family(test_env)
     rest_client = _admin_rest_client(monkeypatch)
     direct_client = mcp_server.MatineeClient(db_path=str(test_env))
-    for who in ("kids", "adults", "Midge", "Alice,Paige", "everyone"):
+    for who in ("kids", "adults", "Jordan", "Alex,Riley", "everyone"):
         direct = direct_client.search_collection(unseen_by=who, limit=50)
         rest = rest_client.search_collection(unseen_by=who, limit=50)
         assert [t["id"] for t in direct] == [t["id"] for t in rest], who
-    assert not [p for _, p in rest_client.requested if any(n in p for n in ("Midge", "Alice", "Paige"))]
+    assert not [p for _, p in rest_client.requested if any(n in p for n in ("Jordan", "Alex", "Riley"))]
     assert [t["title"] for t in direct_client.search_collection(unseen_by="kids")] == ["Toy Story", "WALL·E"]
-    assert [t["title"] for t in direct_client.search_collection(unseen_by="Midge")] == ["Toy Story", "WALL·E"]
+    assert [t["title"] for t in direct_client.search_collection(unseen_by="Jordan")] == ["Toy Story", "WALL·E"]
     assert direct_client.search_collection(query="inside", unseen_by="Nick") == []
     with pytest.raises(ValueError, match="Unknown person: Grandma"):
         direct_client.search_collection(unseen_by="Grandma")
@@ -857,25 +857,25 @@ def test_get_movie_names_attendees(test_env, monkeypatch):
     people, toy, inside, wall = _seed_family(test_env)
     con = db()
     wid = con.execute("INSERT INTO watches (title_id, watched_date) VALUES (?, '2025-02-01')", (wall,)).lastrowid
-    for name in ("Lauren", "Nick"):  # inserted out of order: names come back in sort_order
+    for name in ("Sam", "Nick"):  # inserted out of order: names come back in sort_order
         con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, people[name]))
     con.commit()
     direct = mcp_server.MatineeClient(db_path=str(test_env)).get_movie(wall)
     rest = _admin_rest_client(monkeypatch).get_movie(wall)
     for m in (direct, rest):
-        assert m["watches"][0]["attendees"] == ["Nick", "Lauren"] and m["watches"][0]["attendance"] == "recorded"
-        assert m["seen_by"] == ["Nick", "Lauren"]
-        assert m["not_seen_by"] == ["Midge", "Alice", "Paige"]
+        assert m["watches"][0]["attendees"] == ["Nick", "Sam"] and m["watches"][0]["attendance"] == "recorded"
+        assert m["seen_by"] == ["Nick", "Sam"]
+        assert m["not_seen_by"] == ["Jordan", "Alex", "Riley"]
     assert "date_bucket" not in direct["watches"][0]
     assert [(w["id"], w["attendance"], w["attendees"]) for w in direct["watches"]] == \
            [(w["id"], w["attendance"], w["attendees"]) for w in rest["watches"]]
     # An unresolved watch counts for everyone, and not_seen_by covers active people only.
-    con.execute("UPDATE people SET active=0 WHERE name='Paige'")
+    con.execute("UPDATE people SET active=0 WHERE name='Riley'")
     con.commit()
     for m in (mcp_server.MatineeClient(db_path=str(test_env)).get_movie(1), _admin_rest_client(monkeypatch).get_movie(1)):
         assert m["watches"][0]["attendance"] == "assumed_everyone"
-        assert m["watches"][0]["attendees"] == ["Nick", "Lauren", "Midge", "Alice", "Paige"]
-        assert m["seen_by"] == ["Nick", "Lauren", "Midge", "Alice", "Paige"] and m["not_seen_by"] == []
+        assert m["watches"][0]["attendees"] == ["Nick", "Sam", "Jordan", "Alex", "Riley"]
+        assert m["seen_by"] == ["Nick", "Sam", "Jordan", "Alex", "Riley"] and m["not_seen_by"] == []
 
 
 def test_get_movie_with_no_people(test_env):
@@ -902,15 +902,15 @@ def test_log_watch_sends_attendees(monkeypatch):
     client = mcp_server.MatineeClient(api_url="http://fake-host", api_key="k", db_path="")
     sent = []
     monkeypatch.setattr(client, "_api_request", lambda m, p, d=None: sent.append(d) or {"ok": True})
-    client.log_watch(42, watched_date="2026-11-10", attendees=["Nick", "Lauren"])
-    assert sent[-1]["attendees"] == ["Nick", "Lauren"]
+    client.log_watch(42, watched_date="2026-11-10", attendees=["Nick", "Sam"])
+    assert sent[-1]["attendees"] == ["Nick", "Sam"]
     client.log_watch(42, watched_date="2026-11-10")
     assert "attendees" not in sent[-1]
     client.log_watch(42, watched_date="2026-11-10", attendees=[])
     assert sent[-1]["attendees"] == []
     monkeypatch.setattr(mcp_server._default_client, "_api_request", lambda m, p, d=None: sent.append(d) or {"ok": True})
-    mcp_server.log_watch(title_id=42, attendees=["Midge"])
-    assert sent[-1]["attendees"] == ["Midge"]
+    mcp_server.log_watch(title_id=42, attendees=["Jordan"])
+    assert sent[-1]["attendees"] == ["Jordan"]
 
 
 def test_pre_v9_database_has_no_people(test_env):
@@ -991,11 +991,11 @@ def test_public_rest_mode_does_not_probe_and_surfaces_the_400(monkeypatch):
         client.list_people()
 
 
-# Paige is inactive here: a name still resolves to its id whether or not the person is active.
+# Riley is inactive here: a name still resolves to its id whether or not the person is active.
 REST_PEOPLE = [{"id": i, "name": n, "kind": k, "color": c, "sort_order": i - 1, "active": i != 5, "watch_count": 0}
-               for i, (n, k, c) in enumerate((("Nick", "adult", "green"), ("Lauren", "adult", "blue"),
-                                              ("Midge", "kid", "red"), ("Alice", "kid", "pink"),
-                                              ("Paige", "kid", "purple")), 1)]
+               for i, (n, k, c) in enumerate((("Nick", "adult", "green"), ("Sam", "adult", "blue"),
+                                              ("Jordan", "kid", "red"), ("Alex", "kid", "pink"),
+                                              ("Riley", "kid", "purple")), 1)]
 
 
 def _people_rest_client(monkeypatch, people=REST_PEOPLE):
@@ -1013,13 +1013,13 @@ def _sent(paths, key):
 
 def test_rest_forwards_audience_and_unseen_by(monkeypatch):
     client, seen = _people_rest_client(monkeypatch)
-    client.get_recommendations(audience="Alice,Paige")
+    client.get_recommendations(audience="Alex,Riley")
     client.search_collection(unseen_by="kids")
     assert _sent(seen, "audience") == [["4,5"], None] and _sent(seen, "unseen_by") == [None, ["kids"]]
 
 
 @pytest.mark.parametrize("given,sent", [
-    ("Alice,Paige", "4,5"), ("alice, PAIGE", "4,5"), ("Midge", "3"), ("Paige", "5"),     # inactive people resolve too
+    ("Alex,Riley", "4,5"), ("alex, RILEY", "4,5"), ("Jordan", "3"), ("Riley", "5"),     # inactive people resolve too
     ("Nick,4", "1,4"), ("3", "3"), ("99", "99"),                                         # ids pass as given
     ("kids", "kids"), ("Adults", "Adults"), ("everyone", "everyone"),                   # keywords pass as given
 ])
@@ -1029,13 +1029,13 @@ def test_rest_sends_person_ids_not_names(monkeypatch, given, sent):
     client.get_recommendations(audience=given)
     client.search_collection(unseen_by=given)
     assert _sent(seen, "audience")[0] == [sent] and _sent(seen, "unseen_by")[1] == [sent]
-    assert all(name not in p for p in seen for name in ("Alice", "alice", "Paige", "PAIGE", "Midge"))
+    assert all(name not in p for p in seen for name in ("Alex", "alex", "Riley", "RILEY", "Jordan"))
 
 
 def test_rest_unknown_person_is_refused_before_sending(monkeypatch):
     client, seen = _people_rest_client(monkeypatch)
-    msg = "Unknown person: Grandma. People: Nick, Lauren, Midge, Alice, Paige."
-    for call in (lambda: client.get_recommendations(audience="Alice,Grandma"),
+    msg = "Unknown person: Grandma. People: Nick, Sam, Jordan, Alex, Riley."
+    for call in (lambda: client.get_recommendations(audience="Alex,Grandma"),
                  lambda: client.search_collection(unseen_by="Grandma")):
         with pytest.raises(mcp_server.MatineeError) as e:
             call()
@@ -1044,7 +1044,7 @@ def test_rest_unknown_person_is_refused_before_sending(monkeypatch):
     # nobody set up: the server's own text, and still nothing sent with the name in it
     client, seen = _people_rest_client(monkeypatch, people=[])
     with pytest.raises(mcp_server.MatineeError) as e:
-        client.get_recommendations(audience="Alice")
+        client.get_recommendations(audience="Alex")
     assert str(e.value) == "No people are set up yet. Add them under People in Settings."
     assert all(p.endswith("/people") for p in seen)
 
@@ -1064,8 +1064,8 @@ def test_public_rest_mode_sends_audience_unchanged(monkeypatch):
     client = mcp_server.MatineeClient(api_url="http://fake-host", api_key="", db_path="")
     seen = []
     monkeypatch.setattr(client, "_api_request", lambda m, p, d=None: seen.append(p) or {"results": [], "audience": {}})
-    client.get_recommendations(audience="Alice")
-    assert len(seen) == 1 and _sent(seen, "audience") == [["Alice"]]   # no probe; the server's 400 answers it
+    client.get_recommendations(audience="Alex")
+    assert len(seen) == 1 and _sent(seen, "audience") == [["Alex"]]   # no probe; the server's 400 answers it
 
 
 def test_log_watch_with_attendees_refuses_an_older_server(monkeypatch):
@@ -1073,13 +1073,13 @@ def test_log_watch_with_attendees_refuses_an_older_server(monkeypatch):
     old = {"ok": True, "watch": {"id": 88, "title_id": 42, "watched_date": "2026-11-10", "notes": None}}
     monkeypatch.setattr(client, "_api_request", lambda m, p, d=None: old)
     with pytest.raises(mcp_server.MatineeError) as e:
-        client.log_watch(42, watched_date="2026-11-10", attendees=["Nick", "Lauren"])
+        client.log_watch(42, watched_date="2026-11-10", attendees=["Nick", "Sam"])
     assert str(e.value) == ("This Matinee server is too old to pick for specific people. Update Matinee. "
                             "The watch was logged for everyone.")
     assert client.log_watch(42, watched_date="2026-11-10") == old          # no attendees: nothing to check
     new = {"ok": True, "watch": dict(old["watch"], attendance="recorded", attendees=[1, 2])}
     monkeypatch.setattr(client, "_api_request", lambda m, p, d=None: new)
-    assert client.log_watch(42, watched_date="2026-11-10", attendees=["Nick", "Lauren"]) == new
+    assert client.log_watch(42, watched_date="2026-11-10", attendees=["Nick", "Sam"]) == new
 
 
 def test_tool_lists_per_level():
@@ -1098,18 +1098,18 @@ def test_readonly_instructions_name_no_write_tool():
         assert 'audience="kids"' in text
     assert mcp_server.SERVER_INSTRUCTIONS.count("pass attendees to log_watch only when someone was missing") == 1
     assert '"The girls" or "the kids": audience="kids". "Us two", "date night": audience="adults". ' \
-           'A named person: audience="Alice".' in mcp_server.SERVER_INSTRUCTIONS
+           'A named person: audience="Alex".' in mcp_server.SERVER_INSTRUCTIONS
 
 
 def test_instructions_say_to_drop_audience_when_nobody_is_set_up():
     fallback = "If a tool answers that no people are set up, repeat the call without audience."
-    after_full = ('A named person: audience="Alice". After watching, pass attendees to log_watch only when someone '
+    after_full = ('A named person: audience="Alex". After watching, pass attendees to log_watch only when someone '
                   f'was missing. {fallback}')
     assert mcp_server.SERVER_INSTRUCTIONS.count(fallback) == 1 and after_full in mcp_server.SERVER_INSTRUCTIONS
     for level in ("none", "log", "all"):
         text = mcp_server.instructions_for(level)
         assert text.count(fallback) == 1, level
-    assert f'A named person: audience="Alice". {fallback}' in mcp_server.instructions_for("none")
+    assert f'A named person: audience="Alex". {fallback}' in mcp_server.instructions_for("none")
 
 
 def test_tool_schemas_carry_the_new_arguments():
@@ -1135,8 +1135,8 @@ def test_assumed_adults_attendance_db_matches_rest(test_env, monkeypatch):
         by_id = {w["id"]: w for w in m["watches"]}
         for wid in (a, b):
             assert by_id[wid]["attendance"] == "assumed_adults"
-            assert by_id[wid]["attendees"] == ["Nick", "Lauren"]
-        assert m["seen_by"] == ["Nick", "Lauren"] and m["not_seen_by"] == ["Midge", "Alice", "Paige"]
+            assert by_id[wid]["attendees"] == ["Nick", "Sam"]
+        assert m["seen_by"] == ["Nick", "Sam"] and m["not_seen_by"] == ["Jordan", "Alex", "Riley"]
     assert [(w["id"], w["attendance"], w["attendees"]) for w in direct["watches"]] == \
            [(w["id"], w["attendance"], w["attendees"]) for w in rest["watches"]]
 
@@ -1151,8 +1151,8 @@ def _princess_bride():
 
 @pytest.mark.parametrize("mode", ["rest", "db"])
 def test_log_watch_ten_plus_years_defaults_to_the_adults(test_env, monkeypatch, mode):
-    """Logging The Princess Bride as "10+ years ago" with no attendees records Nick and Lauren in both modes, and
-    get_movie then says Paige has not seen it. With Midge named, the adults and Midge are recorded as sent."""
+    """Logging The Princess Bride as "10+ years ago" with no attendees records Nick and Sam in both modes, and
+    get_movie then says Riley has not seen it. With Jordan named, the adults and Jordan are recorded as sent."""
     people, *_ = _seed_family(test_env)
     pb = _princess_bride()
     rest = _admin_rest_client(monkeypatch)
@@ -1161,12 +1161,12 @@ def test_log_watch_ten_plus_years_defaults_to_the_adults(test_env, monkeypatch, 
     client._api_request = rest._api_request   # DB mode reads the file but writes through the API
     res = client.log_watch(pb, date_bucket="over_10_years")
     assert res["watch"]["date_bucket"] == "over_10_years"
-    assert res["watch"]["attendees"] == [people["Nick"], people["Lauren"]]
+    assert res["watch"]["attendees"] == [people["Nick"], people["Sam"]]
     movie = client.get_movie(pb)
-    assert movie["seen_by"] == ["Nick", "Lauren"] and "Paige" in movie["not_seen_by"]
+    assert movie["seen_by"] == ["Nick", "Sam"] and "Riley" in movie["not_seen_by"]
 
-    res = client.log_watch(pb, date_bucket="over_10_years", attendees=["Nick", "Lauren", "Midge"])
-    assert res["watch"]["attendees"] == [people["Nick"], people["Lauren"], people["Midge"]]
+    res = client.log_watch(pb, date_bucket="over_10_years", attendees=["Nick", "Sam", "Jordan"])
+    assert res["watch"]["attendees"] == [people["Nick"], people["Sam"], people["Jordan"]]
 
 
 def test_log_watch_sends_date_bucket_only_when_given(monkeypatch):
@@ -1200,8 +1200,8 @@ def test_log_watch_old_date_defaults_to_the_adults(test_env, monkeypatch):
     today = dt.date.today()
     old = today.replace(year=today.year - 15, day=min(today.day, 28)).isoformat()
     res = client.log_watch(pb, watched_date=old)
-    assert res["watch"]["attendees"] == [people["Nick"], people["Lauren"]]
-    assert "Paige" in client.get_movie(pb)["not_seen_by"]
+    assert res["watch"]["attendees"] == [people["Nick"], people["Sam"]]
+    assert "Riley" in client.get_movie(pb)["not_seen_by"]
 
 
 # ------------------------------------------------------------------------ Home Assistant webhook (feat/ha-events)
@@ -1391,7 +1391,7 @@ def test_ask_cannot_see_the_editor_fields(steelbook_env):
 WANTS = {"wants": [
     {"title_id": 12, "tmdb_id": 155, "title": "The Dark Knight", "year": 2008, "poster_url": "/images/155-p342.jpg",
      "wanted_format": "4K UHD", "note": "steelbook if they have it", "owned_formats": ["Digital HD"],
-     "pushed_to": ["Lauren"], "created_at": "2026-11-12 18:04:11", "target_price": 15.0},
+     "pushed_to": ["Sam"], "created_at": "2026-11-12 18:04:11", "target_price": 15.0},
     {"title_id": 14, "tmdb_id": 129, "title": "Spirited Away", "year": 2001, "poster_url": None,
      "wanted_format": None, "note": None, "owned_formats": [], "pushed_to": [], "created_at": "2026-11-01 10:00:00",
      "target_price": None}]}
@@ -1411,7 +1411,7 @@ def test_get_wishlist_reads_the_keyed_admin_api(monkeypatch):
     out = client.get_wishlist()
     assert seen == [("GET", "/admin/api/wants")]
     assert out[0] == {"id": 12, "title": "The Dark Knight", "year": 2008, "wanted_format": "4K UHD",
-                      "owned_formats": ["Digital HD"], "note": "steelbook if they have it", "pushed_to": ["Lauren"],
+                      "owned_formats": ["Digital HD"], "note": "steelbook if they have it", "pushed_to": ["Sam"],
                       "target_price": 15.0, "offer": WANTS["wants"][0]["offer"]}
     assert out[1]["wanted_format"] is None and out[1]["pushed_to"] == []   # "any format" stays null
     assert out[1]["target_price"] is None and out[1]["offer"] is None      # not watched stays null
@@ -1924,8 +1924,8 @@ def test_watch_calendar_tool_function_and_instructions(test_env, monkeypatch):
 # ------------------------------------------------------------------ the rated default through Claude (issue 50)
 
 
-@pytest.mark.parametrize("tmdb_id, who", [(155, ["Nick", "Lauren", "Midge", "Alice", "Paige"]),   # PG-13: everyone
-                                          (194, ["Nick", "Lauren"])])                             # R: adults
+@pytest.mark.parametrize("tmdb_id, who", [(155, ["Nick", "Sam", "Jordan", "Alex", "Riley"]),   # PG-13: everyone
+                                          (194, ["Nick", "Sam"])])                             # R: adults
 def test_log_watch_rated_default(test_env, monkeypatch, tmdb_id, who):
     """Through log_watch PG-13 records everyone and R records the adults; naming the kids on an R movie wins."""
     from conftest import seed_title
@@ -1934,7 +1934,7 @@ def test_log_watch_rated_default(test_env, monkeypatch, tmdb_id, who):
     client = _admin_rest_client(monkeypatch)
     res = client.log_watch(tid, watched_date="2026-11-10")
     assert [p["name"] for p in client.list_people() if p["id"] in res["watch"]["attendees"]] == who
-    res = client.log_watch(tid, watched_date="2026-11-10", attendees=["Nick", "Midge"])
+    res = client.log_watch(tid, watched_date="2026-11-10", attendees=["Nick", "Jordan"])
     assert len(res["watch"]["attendees"]) == 2
 
 
@@ -1942,7 +1942,7 @@ def test_log_watch_sends_the_mcp_source_and_the_instructions_say_what_it_records
     client = mcp_server.MatineeClient(api_url="http://fake-host", api_key="k", db_path="")
     sent = []
     monkeypatch.setattr(client, "_api_request", lambda m, p, d=None: sent.append(d) or {"ok": True})
-    client.log_watch(42, watched_date="2026-11-10", attendees=["Midge"])
+    client.log_watch(42, watched_date="2026-11-10", attendees=["Jordan"])
     assert sent[-1]["source"] == "mcp"
     for text in (mcp_server.SERVER_INSTRUCTIONS, mcp_server.log_watch.__doc__):
         assert "R or NC-17" in text and "PG-13" in text

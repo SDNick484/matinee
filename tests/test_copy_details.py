@@ -66,7 +66,7 @@ def old_database(path, version):
         con.execute("INSERT INTO ask_log (ts, editor, rounds, status) VALUES (1.0, 'lan', 2, 'ok')")
     if version >= 9:
         con.execute("INSERT INTO people (id, name, kind, color, sort_order) VALUES "
-                    "(1, 'Nick', 'adult', 'green', 0), (2, 'Midge', 'kid', 'red', 1)")
+                    "(1, 'Nick', 'adult', 'green', 0), (2, 'Jordan', 'kid', 'red', 1)")
         con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (1, 1), (1, 2)")
     con.commit()
     return con

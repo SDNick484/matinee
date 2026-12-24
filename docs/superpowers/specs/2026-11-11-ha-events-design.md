@@ -95,7 +95,7 @@ min, rated PG), one Blu-ray copy on Family Room › Media Cabinet › Shelf 2, l
 - `year`, `runtime` are `null` when TMDB had none.
 - **Not sent, by design:** watch notes, people, attendees, attendance, person ids, who logged it. All are
   editor-only (CLAUDE.md rule 5) and stay inside Matinee. `tests/test_ha_events.py` asserts a notes string, the
-  names Nick, Lauren, Midge, Alice, Paige and the person ids appear nowhere in the posted body.
+  names Nick, Sam, Jordan, Alex, Riley and the person ids appear nowhere in the posted body.
 
 ## 5. Delivery
 

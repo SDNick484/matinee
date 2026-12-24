@@ -91,7 +91,7 @@ def test_watch_soon_for_an_audience(con, shelf):
     con.commit()
     kids = rec(con, audience="kids")
     assert kids["mode"] == "watch_soon" and titles(kids) == ["Spirited Away", "Paddington 2"]
-    assert kids["results"][0]["reason"] == "On Watch Soon · New to Midge, Alice and Paige"
+    assert kids["results"][0]["reason"] == "On Watch Soon · New to Jordan, Alex and Riley"
     assert kids["results"][0]["seen_by"] == ["Nick"]
     nick = rec(con, audience="Nick")
     assert titles(nick) == ["Paddington 2", "Spirited Away"]

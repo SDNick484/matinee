@@ -19,9 +19,9 @@ people and watch attendance, so the Movie Night picker, the MCP tools and Ask ca
 Example questions it must answer:
 
 - "Something the girls haven't seen, PG or under."
-- "What's next in *Harry Potter* for Alice and Paige?" (Midge is two films ahead.)
+- "What's next in *Harry Potter* for Alex and Riley?" (Jordan is two films ahead.)
 - "Something for us two tonight that neither of us has seen."
-- "Has Paige seen *Inside Out*?"
+- "Has Riley seen *Inside Out*?"
 
 ### Goals
 
@@ -154,7 +154,7 @@ An audience is a set of people. It is written the same way everywhere (query str
 | `everyone` | All active people. |
 | `adults` | Active people with `kind = 'adult'`. |
 | `kids` | Active people with `kind = 'kid'`. |
-| `Alice,Paige` or `4,5` | The named people or ids, case-insensitive, active or not. |
+| `Alex,Riley` or `4,5` | The named people or ids, case-insensitive, active or not. |
 
 `recommend.resolve_audience(con, raw) -> {"label": str, "people": [{"id", "name"}]}` raises `ParamError`
 (HTTP 400) with these messages:
@@ -162,7 +162,7 @@ An audience is a set of people. It is written the same way everywhere (query str
 | Case | Message |
 |---|---|
 | No people exist | `No people are set up yet. Add them under People in the admin view.` |
-| Unknown name or id | `Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige.` |
+| Unknown name or id | `Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley.` |
 | `kids` or `adults` matches nobody | `No kids are set up.` / `No adults are set up.` |
 | Empty after trimming | `audience is empty.` |
 
@@ -188,9 +188,9 @@ When an audience is given, the response echoes it and each result lists who has 
 
 ```json
 {"mode": "never_watched", "count": 1,
- "audience": {"label": "kids", "people": [{"id": 3, "name": "Midge"}, {"id": 4, "name": "Alice"}, {"id": 5, "name": "Paige"}]},
+ "audience": {"label": "kids", "people": [{"id": 3, "name": "Jordan"}, {"id": 4, "name": "Alex"}, {"id": 5, "name": "Riley"}]},
  "results": [{"id": 17, "title": "Inside Out", "year": 2015, "certification": "PG",
-              "seen_by": ["Nick", "Lauren"], "reason": "New to Midge, Alice and Paige · TMDB 7.9 ★"}]}
+              "seen_by": ["Nick", "Sam"], "reason": "New to Jordan, Alex and Riley · TMDB 7.9 ★"}]}
 ```
 
 `seen_by` and `audience` appear only when an audience was given, which only an editor can do (§6.4), so
@@ -208,15 +208,15 @@ need an editor or the write key. Errors are `{"error": "<message>"}`.
 ```json
 {"people": [
   {"id": 1, "name": "Nick",   "kind": "adult", "color": "green",  "sort_order": 0, "active": true, "watch_count": 41},
-  {"id": 2, "name": "Lauren", "kind": "adult", "color": "blue",   "sort_order": 1, "active": true, "watch_count": 38},
-  {"id": 3, "name": "Midge",  "kind": "kid",   "color": "red",    "sort_order": 2, "active": true, "watch_count": 29},
-  {"id": 4, "name": "Alice",  "kind": "kid",   "color": "pink",   "sort_order": 3, "active": true, "watch_count": 27},
-  {"id": 5, "name": "Paige",  "kind": "kid",   "color": "purple", "sort_order": 4, "active": true, "watch_count": 27}]}
+  {"id": 2, "name": "Sam", "kind": "adult", "color": "blue",   "sort_order": 1, "active": true, "watch_count": 38},
+  {"id": 3, "name": "Jordan",  "kind": "kid",   "color": "red",    "sort_order": 2, "active": true, "watch_count": 29},
+  {"id": 4, "name": "Alex",  "kind": "kid",   "color": "pink",   "sort_order": 3, "active": true, "watch_count": 27},
+  {"id": 5, "name": "Riley",  "kind": "kid",   "color": "purple", "sort_order": 4, "active": true, "watch_count": 27}]}
 ```
 
 Ordered by `sort_order, id`. `watch_count` counts recorded attendance only.
 
-`POST /admin/api/people` with `{"name": "Midge", "kind": "kid", "color": "red"}` →
+`POST /admin/api/people` with `{"name": "Jordan", "kind": "kid", "color": "red"}` →
 `{"ok": true, "person": {…}}`. `sort_order` defaults to one past the current maximum.
 
 `PUT /admin/api/people/<id>` takes any of `name`, `kind`, `color`, `sort_order`, `active` →
@@ -228,10 +228,10 @@ Ordered by `sort_order, id`. `watch_count` counts recorded attendance only.
 |---|---|---|
 | 400 | Name empty or over 40 characters | `A name is required (up to 40 characters).` |
 | 400 | Name reserved, contains a comma, or all digits | `That name can't be used. Pick a name without commas that isn't everyone, adults or kids.` |
-| 400 | Name taken (case-insensitive) | `A person named Midge already exists.` |
+| 400 | Name taken (case-insensitive) | `A person named Jordan already exists.` |
 | 400 | `kind` or `color` not in the allowed set | `kind must be adult or kid.` / `color must be one of green, blue, red, pink, purple.` |
 | 400 | A 9th active person | `At most 8 active people.` |
-| 400 | Delete a person with attendance | `Midge is on 29 watches. Deactivate them instead.` |
+| 400 | Delete a person with attendance | `Jordan is on 29 watches. Deactivate them instead.` |
 | 404 | No such id | `No such person` |
 
 ### 6.2 Logging a watch
@@ -241,9 +241,9 @@ Ordered by `sort_order, id`. `watch_count` counts recorded attendance only.
 | Body | Result |
 |---|---|
 | `attendees` absent | All active people; for a watch more than ten years old, the active adults only: `"date_bucket": "over_10_years"` (ruling R21) or a `watched_date` before today minus ten years (decision D2, 2026-11-11). This is `recommend.attendance_of`, the rule an old unrecorded watch is read with. With no people set up, or no active adult for an old watch: no rows, as today. |
-| `"attendees": [1, 2]` or `["Nick", "Lauren"]` | Exactly those people. |
+| `"attendees": [1, 2]` or `["Nick", "Sam"]` | Exactly those people. |
 | `"attendees": []` | 400 `A watch needs at least one person.` |
-| Unknown id or name | 400 `Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige.` |
+| Unknown id or name | 400 `Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley.` |
 
 The response gains two keys; nothing else changes:
 
@@ -256,10 +256,10 @@ A request that sends no `attendees` (the SPA with its toggles left at the defaul
 therefore records everyone, or the adults for a "10+ Years" watch. That is the agreed default, and it is why the
 upgrade needs no client change to stay correct.
 
-**Scenario (R21).** Logging *The Princess Bride* as `{"date_bucket": "over_10_years"}` records Nick and Lauren,
-so "has Paige seen The Princess Bride?" answers no. `{"date_bucket": "over_10_years", "attendees": [1, 2, 3]}`
-records Nick, Lauren and Midge as sent. `{"watched_date": "<today>"}` still records all five, and so does a
-date nine years back; `{"watched_date": "<twelve years ago>"}` records Nick and Lauren (decision D2).
+**Scenario (R21).** Logging *The Princess Bride* as `{"date_bucket": "over_10_years"}` records Nick and Sam,
+so "has Riley seen The Princess Bride?" answers no. `{"date_bucket": "over_10_years", "attendees": [1, 2, 3]}`
+records Nick, Sam and Jordan as sent. `{"watched_date": "<today>"}` still records all five, and so does a
+date nine years back; `{"watched_date": "<twelve years ago>"}` records Nick and Sam (decision D2).
 
 ### 6.3 Correcting a watch
 
@@ -351,7 +351,7 @@ The second is the worklist for resolving old watches.
 Dots use `--p-user1` … `--p-user5` as the background with `#0b0b0e` initials. Each pair must meet WCAG AA
 (≥ 4.5:1), and each color must reach 3:1 against `#16161c` as a non-text shape. An off dot is a 2 px outline
 in the same color with `--ink-2` text. Color is never the only signal: the initial and `aria-label`
-("Midge, watched") carry the same information.
+("Jordan, watched") carry the same information.
 
 ## 8. MCP (`mcp_server.py`)
 
@@ -373,17 +373,17 @@ in the same color with `--ink-2` text. Color is never the only signal: the initi
   For `get_recommendations` it also requires the `audience` echo in the response.
 - **Public mode** (no key, `/api`): the server's 400 message reaches the model as the tool error.
 - **Server instructions** gain: `"The girls" or "the kids": audience="kids". "Us two", "date night":
-  audience="adults". A named person: audience="Alice". After watching, pass attendees to log_watch only when
+  audience="adults". A named person: audience="Alex". After watching, pass attendees to log_watch only when
   someone was missing.`
 - **Annotations:** `list_people` is read-only and idempotent; the others keep theirs.
 - `docs/mcp-setup.md` documents the argument, the tool and the older-server refusal.
 
 ### Scenario: next in the series for the twins
 
-Given the family owns all eight *Harry Potter* films, Midge has seen the first four, and Alice and Paige
-have seen the first two with everyone, when the Claude app asks "what's next in Harry Potter for Alice and
-Paige?" the model calls `get_recommendations(mode="next_in_franchise", audience="Alice,Paige")`. The result
-is *Harry Potter and the Prisoner of Azkaban* with `seen_by: ["Midge"]` and the reason
+Given the family owns all eight *Harry Potter* films, Jordan has seen the first four, and Alex and Riley
+have seen the first two with everyone, when the Claude app asks "what's next in Harry Potter for Alex and
+Riley?" the model calls `get_recommendations(mode="next_in_franchise", audience="Alex,Riley")`. The result
+is *Harry Potter and the Prisoner of Azkaban* with `seen_by: ["Jordan"]` and the reason
 "Harry Potter Collection · Next after Harry Potter and the Chamber of Secrets". With `audience="kids"` the
 same call returns *Harry Potter and the Order of the Phoenix*: the first film none of the three has seen.
 
@@ -405,7 +405,7 @@ same call returns *Harry Potter and the Order of the Phoenix*: the first film no
 ### Scenario: the girls haven't seen it
 
 Given *Toy Story 3* (G) has a recorded watch by all five, *Inside Out* (PG) has a recorded watch by Nick and
-Lauren only, and *Harry Potter and the Philosopher's Stone* (PG) has a 2014 watch with no attendees, when
+Sam only, and *Harry Potter and the Philosopher's Stone* (PG) has a 2014 watch with no attendees, when
 an editor asks "something the girls haven't seen", the model calls
 `get_recommendations(mode="never_watched", audience="kids", max_cert="PG-13")`. *Toy Story 3* is left out
 (they saw it). *Inside Out* is offered. *Philosopher's Stone* is offered too: its only watch is over ten
@@ -456,8 +456,8 @@ CI is otherwise unchanged; `tests/test_js_modules.py` and the `node --check` loo
 - Per-person ratings (§12, option 2).
 - A person's Access email, and preselecting "me" from the signed-in editor. Trigger: the first kid with her
   own device.
-- A near-miss fallback when the strict list is empty ("New to Alice and Paige · Midge saw it Nov 2026").
-- A `seen_by=` filter ("everything Midge has seen") and per-person stats.
+- A near-miss fallback when the strict list is empty ("New to Alex and Riley · Jordan saw it Nov 2026").
+- A `seen_by=` filter ("everything Jordan has seen") and per-person stats.
 - Per-person columns in the CSV export.
 - Guests as people. The table allows them today (up to 8 active); nothing is designed around them.
 - Any public display of people or attendance.

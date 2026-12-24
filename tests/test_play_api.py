@@ -2,8 +2,8 @@
 Assistant, then one watch per film per day with attendance by rating.
 
 Scenario: Brooklyn (2015, PG-13) on YouTube through a Movies Anywhere copy; Heat (1995, R) on Blu-ray and 4K UHD
-on Family Room › Media Cabinet › Shelf 2; Nosferatu (1922) with no rating, on DVD. People are Nick and Lauren
-(adults) and Midge, Alice and Paige (kids). The YouTube ids and webhook ids are made up. No network: urlopen is a
+on Family Room › Media Cabinet › Shelf 2; Nosferatu (1922) with no rating, on DVD. People are Nick and Sam
+(adults) and Jordan, Alex and Riley (kids). The YouTube ids and webhook ids are made up. No network: urlopen is a
 stub that records every request, and the movie-log thread runs inline.
 """
 import datetime as dt
@@ -102,8 +102,8 @@ def today():
     return matinee.pacific_today().isoformat()
 
 
-EVERYONE = ["Alice", "Lauren", "Midge", "Nick", "Paige"]
-ADULTS = ["Lauren", "Nick"]
+EVERYONE = ["Alex", "Jordan", "Nick", "Riley", "Sam"]
+ADULTS = ["Nick", "Sam"]
 
 
 # ----------------------------------------------------------------------------- a play
@@ -189,19 +189,19 @@ def test_override_wins(client, ha):
 
 def test_inactive_people_are_not_logged(client, ha):
     ids = seed_people(db())
-    db().execute("UPDATE people SET active=0 WHERE id IN (?, ?)", (ids["Lauren"], ids["Paige"]))
+    db().execute("UPDATE people SET active=0 WHERE id IN (?, ?)", (ids["Sam"], ids["Riley"]))
     db().commit()
     b = brooklyn(db())
     press(client, b["id"], "youtube")
-    assert attendance(watches(b["id"])[0]["id"]) == ["Alice", "Midge", "Nick"]
+    assert attendance(watches(b["id"])[0]["id"]) == ["Alex", "Jordan", "Nick"]
 
 
 def test_attendees_in_body_win(client, ha):
     ids = seed_people(db())
     h = heat(db())
-    res = press(client, h["id"], "disc", attendees=[ids["Midge"]])
+    res = press(client, h["id"], "disc", attendees=[ids["Jordan"]])
     assert res.status_code == 200
-    assert attendance(watches(h["id"])[0]["id"]) == ["Midge"]
+    assert attendance(watches(h["id"])[0]["id"]) == ["Jordan"]
 
 
 def test_no_people_no_rows(client, ha):
