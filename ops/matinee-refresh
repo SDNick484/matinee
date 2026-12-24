@@ -1,7 +1,8 @@
 #!/bin/sh
 # Daily refresh of external movie data. Runs from /etc/periodic/daily.
 #   - ratings (OMDb: IMDb, Rotten Tomatoes, Metacritic), when OMDB_API_KEY is set
-#   - cached TMDB metadata older than ~6 months (certification, franchise, posters), when TMDB_READ_TOKEN is set
+#   - cached TMDB metadata older than ~6 months (certification, franchise, posters), when TMDB_READ_TOKEN is set;
+#     the same run fills in missing small (w185) list posters, 100 a night
 #   - eBay prices for wanted movies with a target price, when EBAY_CLIENT_ID is set
 # Config: /etc/conf.d/matinee
 # Log: /var/log/ops.log

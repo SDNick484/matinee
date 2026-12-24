@@ -1,8 +1,9 @@
 """The w185 poster the collection list loads: cached beside w342 and w780, offered in /api/titles only when its file is
-there and replaced together with the others.
+there, replaced together with the others, and filled in for existing titles by ops/refresh_titles.py.
 No image is downloaded from the network."""
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -12,7 +13,8 @@ import pytest
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="matinee-test-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app as matinee  # noqa: E402
-from conftest import FIXTURES_TMDB  # noqa: E402
+import ops.refresh_titles as cli  # noqa: E402
+from conftest import FIXTURES_TMDB, seed_title  # noqa: E402
 
 DARK_KNIGHT, INSIDE_OUT = 155, 150540
 
@@ -44,6 +46,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(matinee, "_standalone_db", None)
     monkeypatch.setattr(matinee, "http_bytes", http_bytes)
     monkeypatch.setattr(matinee, "tmdb_get", tmdb_get)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
     matinee.init_db()
     return net
 
@@ -85,6 +88,11 @@ def cards():
 def art(tag, tmdb_id=DARK_KNIGHT):
     f = matinee.IMAGE_DIR / f"{tmdb_id}-{tag}.jpg"
     return f.read_bytes().decode().rsplit("/", 2)[-2:] if f.exists() else None
+
+
+def run(monkeypatch, *extra):
+    monkeypatch.setattr("sys.argv", ["refresh_titles.py", "--db-path", str(matinee.DB_PATH), "--delay", "0", *extra])
+    return cli.main()
 
 
 def small(tmdb_id=DARK_KNIGHT):
@@ -174,3 +182,79 @@ def test_a_failed_download_of_the_same_art_keeps_the_file(env):
     refresh(title_id)
     assert art("p185")[1] == art("p342")[1] == "old-155.jpg"
     assert cards()[title_id]["poster_small_url"]
+
+
+# ----------------------------------------------------------------------------------------------- the nightly fill
+@pytest.fixture
+def library(env):
+    """Two titles cached before there was a small poster."""
+    ids = [add(DARK_KNIGHT), add(INSIDE_OUT)]
+    small(DARK_KNIGHT).unlink()
+    small(INSIDE_OUT).unlink()
+    env.got.clear()
+    return ids
+
+
+def rows():
+    con = sqlite3.connect(matinee.DB_PATH)
+    try:
+        return con.execute("SELECT * FROM titles ORDER BY id").fetchall()
+    finally:
+        con.close()
+
+
+def test_the_nightly_job_fills_in_small_posters_and_changes_no_data(env, library, monkeypatch, capsys):
+    before = rows()
+    assert run(monkeypatch) == 0
+    assert small(DARK_KNIGHT).exists() and small(INSIDE_OUT).exists()
+    assert sorted(env.got) == [f"{matinee.TMDB_IMG}/w185/old-150540.jpg", f"{matinee.TMDB_IMG}/w185/old-155.jpg"]
+    assert rows() == before
+    assert "2 saved, 0 failed, 0 still to do" in capsys.readouterr().out
+    env.got.clear()
+    assert run(monkeypatch) == 0 and env.got == []      # nothing left to do
+
+
+def test_the_fill_is_limited_per_run_and_resumes(env, library, monkeypatch, capsys):
+    run(monkeypatch, "--posters", "1")
+    assert len(env.got) == 1 and "1 saved, 0 failed, 1 still to do" in capsys.readouterr().out
+    run(monkeypatch, "--posters", "1")
+    assert small(DARK_KNIGHT).exists() and small(INSIDE_OUT).exists()
+
+
+def test_the_fill_pauses_between_downloads(env, library, monkeypatch):
+    slept = []
+    monkeypatch.setattr(cli.time, "sleep", slept.append)
+    monkeypatch.setattr("sys.argv", ["refresh_titles.py", "--db-path", str(matinee.DB_PATH), "--delay", "2.5"])
+    cli.main()
+    assert slept == [2.5]
+
+
+def test_one_missing_poster_does_not_stop_the_rest(env, library, monkeypatch, capsys):
+    env.fail = {"old-155.jpg"}
+    assert run(monkeypatch) == 0
+    assert small(INSIDE_OUT).exists() and not small(DARK_KNIGHT).exists()
+    assert len([u for u in env.got if "old-155" in u]) == 1      # once a night, not retried
+    assert "1 saved, 1 failed, 1 still to do" in capsys.readouterr().out
+
+
+def test_without_a_token_the_fill_does_nothing(env, library, monkeypatch):
+    monkeypatch.setattr(matinee, "TMDB_READ_TOKEN", "")
+    assert run(monkeypatch) == 0 and env.got == []
+
+
+def test_art_that_changed_during_the_download_is_discarded(env, library, monkeypatch):
+    def changed_meanwhile(url, timeout=15):
+        con = sqlite3.connect(matinee.DB_PATH)
+        con.execute("UPDATE titles SET poster_path='/newer.jpg'")
+        con.commit()
+        con.close()
+        return b"old art"
+    monkeypatch.setattr(matinee, "http_bytes", changed_meanwhile)
+    assert run(monkeypatch) == 0
+    assert not list(matinee.IMAGE_DIR.glob("*-p185*"))
+
+
+def test_titles_without_the_342_poster_are_not_filled(env, monkeypatch):
+    seed_title(matinee.connect(), DARK_KNIGHT)          # no cached files at all
+    env.got.clear()
+    assert run(monkeypatch) == 0 and env.got == []
