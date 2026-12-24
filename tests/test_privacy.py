@@ -1,6 +1,6 @@
 """Watch notes are editor-only; ratings, watch dates and counts stay public.
 
-Scenario: The Dark Knight (TMDB 155), rating 9.5, one watch on 2026-11-07 with the note "girls loved it".
+Scenario: The Dark Knight (TMDB 155), rating 9.5, one watch on 2026-11-07 with the note "kids loved it".
 """
 import re
 from pathlib import Path
@@ -10,7 +10,7 @@ import pytest
 from app import app, db, init_db
 from conftest import seed_title
 
-NOTE = "girls loved it"
+NOTE = "kids loved it"
 API_KEY = "test-write-key-0123456789"
 
 
@@ -102,7 +102,7 @@ def test_public_detail_has_no_attendance_keys_or_names(client, dark_knight):
     body = res.get_json()
     assert not {"attendance", "attendees", "seen_by"} & set(_walk_keys(body))
     text = res.get_data(as_text=True)
-    for name in ("Nick", "Lauren", "Midge", "Alice", "Paige"):
+    for name in ("Nick", "Sam", "Jordan", "Alex", "Riley"):
         assert name not in text
 
 
@@ -228,11 +228,11 @@ def test_public_routes_never_touch_attendance_outside_a_private_branch():
 # not be in a fixed list. This walks app.url_map, so a new /api/ rule is covered (or fails as unknown) the day it
 # lands, with people, recorded and assumed attendance and a note in the database.
 
-NAMES = ("Nick", "Lauren", "Midge", "Alice", "Paige")
+NAMES = ("Nick", "Sam", "Jordan", "Alex", "Riley")
 PRIVATE_KEYS = {"notes", "attendance", "attendees", "seen_by", "not_seen_by", "people", "audience",
                 "code_status", "purchased_on", "price_cents", "unredeemed_codes",
                 "want", "wanted_format", "wishes", "pushed_to", "owned_formats"}
-COPY_SECRETS = ("unredeemed", "2026-10-31", "2499", "for Grandma Ann")   # the Dark Knight Steelbook's code status, purchase date, price
+COPY_SECRETS = ("unredeemed", "2026-10-31", "2499", "for Grandma Casey")   # the Dark Knight Steelbook's code status, purchase date, price
 RECOMMEND_MODES = ("forgotten_gems", "never_watched", "quick_picks", "genre_mood", "next_in_franchise",
                    "start_franchise", "watch_soon")
 
@@ -244,7 +244,7 @@ def family_with_history(client):
     from conftest import seed_people
     con = db()
     people = seed_people(con)
-    con.execute("UPDATE people SET active = 0 WHERE id = ?", (people["Paige"],))
+    con.execute("UPDATE people SET active = 0 WHERE id = ?", (people["Riley"],))
     ids = [seed_title(con, 155, rating=9.5), seed_title(con, 671, rating=8.5), seed_title(con, 672),
            seed_title(con, 862, digital=("Digital HD",))]
     con.execute("INSERT INTO copies (title_id, kind, format, edition, code_status, purchased_on, price_cents) "
@@ -255,15 +255,15 @@ def family_with_history(client):
         wid = con.execute("INSERT INTO watches (title_id, watched_date, date_bucket, notes) VALUES (?, ?, ?, ?)",
                           (tid, day, bucket, NOTE)).lastrowid
         if tid == ids[0]:
-            for n in ("Nick", "Midge"):
+            for n in ("Nick", "Jordan"):
                 con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, people[n]))
-    # the wish list: The Dark Knight is wanted on 4K UHD and was pushed to Lauren; Spirited Away is Want to buy (no
+    # the wish list: The Dark Knight is wanted on 4K UHD and was pushed to Sam; Spirited Away is Want to buy (no
     # copies, so not in the grid, but /api/titles/<id> still answers for it)
     sa = seed_title(con, 129, copies=())
-    con.execute("INSERT INTO wants (title_id, wanted_format, note) VALUES (?, 'Blu-ray', 'for Grandma Ann')", (ids[0],))
+    con.execute("INSERT INTO wants (title_id, wanted_format, note) VALUES (?, 'Blu-ray', 'for Grandma Casey')", (ids[0],))
     con.execute("INSERT INTO wants (title_id, wanted_format) VALUES (?, '4K UHD')", (sa,))
     con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id, wanted_format) "
-                "VALUES (?, 3, 'Lauren', 55, 'Blu-ray')", (ids[0],))
+                "VALUES (?, 3, 'Sam', 55, 'Blu-ray')", (ids[0],))
     # Every title on Watch Soon and on a Christmas list that is in season whatever the date (01-01 to 12-31).
     xmas = con.execute("INSERT INTO lists (name, kind, season_start, season_end) "
                        "VALUES ('Christmas', 'seasonal', '01-01', '12-31')").lastrowid

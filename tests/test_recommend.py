@@ -335,9 +335,9 @@ def _watch(con, title_id, day=None, *, who=(), ids=None, bucket=None):
     return wid
 
 
-EVERYONE = ("Nick", "Lauren", "Midge", "Alice", "Paige")
-ADULTS = ("Nick", "Lauren")
-KIDS = ("Midge", "Alice", "Paige")
+EVERYONE = ("Nick", "Sam", "Jordan", "Alex", "Riley")
+ADULTS = ("Nick", "Sam")
+KIDS = ("Jordan", "Alex", "Riley")
 
 
 def _aud(con, mode, audience, **kw):
@@ -361,33 +361,33 @@ def _order_of_the_phoenix(con):
 
 
 def test_parse_params_audience_cleaned():
-    assert recommend.parse_params({"audience": "  Alice,Paige "})["audience"] == "Alice,Paige"
+    assert recommend.parse_params({"audience": "  Alex,Riley "})["audience"] == "Alex,Riley"
     assert recommend.parse_params({"audience": "   "}).get("audience") is None
     assert recommend.parse_params({}).get("audience") is None
 
 
 def test_resolve_audience_keywords_names_ids(con):
     ids = seed_people(con)
-    assert [p["name"] for p in recommend.resolve_audience(con, "kids")["people"]] == ["Midge", "Alice", "Paige"]
-    assert [p["name"] for p in recommend.resolve_audience(con, "ADULTS")["people"]] == ["Nick", "Lauren"]
-    assert [p["name"] for p in recommend.resolve_audience(con, " alice , PAIGE ")["people"]] == ["Alice", "Paige"]
-    assert [p["id"] for p in recommend.resolve_audience(con, f"{ids['Nick']},Lauren")["people"]] == [ids["Nick"], ids["Lauren"]]
+    assert [p["name"] for p in recommend.resolve_audience(con, "kids")["people"]] == ["Jordan", "Alex", "Riley"]
+    assert [p["name"] for p in recommend.resolve_audience(con, "ADULTS")["people"]] == ["Nick", "Sam"]
+    assert [p["name"] for p in recommend.resolve_audience(con, " alex , RILEY ")["people"]] == ["Alex", "Riley"]
+    assert [p["id"] for p in recommend.resolve_audience(con, f"{ids['Nick']},Sam")["people"]] == [ids["Nick"], ids["Sam"]]
     assert recommend.resolve_audience(con, "kids")["label"] == "kids"
-    assert recommend.resolve_audience(con, "alice,paige")["label"] == "Alice, Paige"
+    assert recommend.resolve_audience(con, "alex,riley")["label"] == "Alex, Riley"
 
 
 def test_resolve_audience_everyone_and_dedupe(con):
     ids = seed_people(con)
     out = recommend.resolve_audience(con, "Everyone")
     assert out["label"] == "everyone" and [p["name"] for p in out["people"]] == list(EVERYONE)
-    out = recommend.resolve_audience(con, f"Paige,alice,{ids['Paige']}")
-    assert out == {"label": "Paige, Alice", "people": [{"id": ids["Paige"], "name": "Paige"},
-                                                       {"id": ids["Alice"], "name": "Alice"}]}
+    out = recommend.resolve_audience(con, f"Riley,alex,{ids['Riley']}")
+    assert out == {"label": "Riley, Alex", "people": [{"id": ids["Riley"], "name": "Riley"},
+                                                       {"id": ids["Alex"], "name": "Alex"}]}
 
 
 @pytest.mark.parametrize("raw,msg", [
-    ("Bob", "Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige."),
-    ("Alice,99", "Unknown person: 99. People: Nick, Lauren, Midge, Alice, Paige."),
+    ("Bob", "Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley."),
+    ("Alex,99", "Unknown person: 99. People: Nick, Sam, Jordan, Alex, Riley."),
     (" , ", "audience is empty."),
     ("", "audience is empty."),
 ])
@@ -418,7 +418,7 @@ def test_resolve_audience_no_kids(con):
 
 
 def test_resolve_audience_no_adults(con):
-    con.execute("INSERT INTO people (name, kind, color) VALUES ('Midge', 'kid', 'red')")
+    con.execute("INSERT INTO people (name, kind, color) VALUES ('Jordan', 'kid', 'red')")
     con.commit()
     with pytest.raises(recommend.ParamError) as e:
         recommend.resolve_audience(con, "adults")
@@ -427,22 +427,22 @@ def test_resolve_audience_no_adults(con):
 
 def test_inactive_person_by_name_only(con):
     ids = seed_people(con)
-    con.execute("UPDATE people SET active = 0 WHERE name = 'Paige'")
+    con.execute("UPDATE people SET active = 0 WHERE name = 'Riley'")
     con.commit()
-    assert [p["name"] for p in recommend.resolve_audience(con, "kids")["people"]] == ["Midge", "Alice"]
-    assert [p["name"] for p in recommend.resolve_audience(con, "everyone")["people"]] == ["Nick", "Lauren", "Midge", "Alice"]
-    assert recommend.resolve_audience(con, "Paige")["people"] == [{"id": ids["Paige"], "name": "Paige"}]
-    assert recommend.resolve_audience(con, str(ids["Paige"]))["people"] == [{"id": ids["Paige"], "name": "Paige"}]
+    assert [p["name"] for p in recommend.resolve_audience(con, "kids")["people"]] == ["Jordan", "Alex"]
+    assert [p["name"] for p in recommend.resolve_audience(con, "everyone")["people"]] == ["Nick", "Sam", "Jordan", "Alex"]
+    assert recommend.resolve_audience(con, "Riley")["people"] == [{"id": ids["Riley"], "name": "Riley"}]
+    assert recommend.resolve_audience(con, str(ids["Riley"]))["people"] == [{"id": ids["Riley"], "name": "Riley"}]
     with pytest.raises(recommend.ParamError) as e:
         recommend.resolve_audience(con, "Bob")
-    assert str(e.value) == "Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige."
+    assert str(e.value) == "Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley."
 
 
 def _girls_catalog(con):
     ids = seed_people(con)
     _watch(con, seed_title(con, 10193), _ago(30), who=EVERYONE, ids=ids)    # Toy Story 3
     _watch(con, seed_title(con, 150540), _ago(30), who=ADULTS, ids=ids)     # Inside Out
-    _watch(con, seed_title(con, 155), _ago(30), who=("Midge",), ids=ids)    # The Dark Knight
+    _watch(con, seed_title(con, 155), _ago(30), who=("Jordan",), ids=ids)    # The Dark Knight
     return ids
 
 
@@ -450,19 +450,19 @@ def test_never_watched_for_kids_is_strict(con):
     _girls_catalog(con)
     out = recommend.recommend(con, recommend.parse_params({"mode": "never_watched", "audience": "kids"}))
     assert [r["title"] for r in out["results"]] == ["Inside Out"]
-    assert out["audience"]["label"] == "kids" and out["results"][0]["seen_by"] == ["Nick", "Lauren"]
-    assert [p["name"] for p in out["audience"]["people"]] == ["Midge", "Alice", "Paige"]
-    assert out["results"][0]["reason"] == "New to Midge, Alice and Paige · TMDB 7.9 ★"
+    assert out["audience"]["label"] == "kids" and out["results"][0]["seen_by"] == ["Nick", "Sam"]
+    assert [p["name"] for p in out["audience"]["people"]] == ["Jordan", "Alex", "Riley"]
+    assert out["results"][0]["reason"] == "New to Jordan, Alex and Riley · TMDB 7.9 ★"
     assert list(out) == ["mode", "count", "audience", "results"]
 
 
 def test_pair_audience_ignores_the_third(con):
     _girls_catalog(con)
-    out = _aud(con, "never_watched", "Alice,Paige")
+    out = _aud(con, "never_watched", "Alex,Riley")
     assert [(r["title"], r["seen_by"]) for r in out["results"]] == [
-        ("The Dark Knight", ["Midge"]), ("Inside Out", ["Nick", "Lauren"])]
-    assert out["results"][0]["reason"] == "New to Alice and Paige · TMDB 8.5 ★"
-    assert _aud(con, "never_watched", "Paige")["results"][1]["reason"] == "New to Paige · TMDB 7.9 ★"
+        ("The Dark Knight", ["Jordan"]), ("Inside Out", ["Nick", "Sam"])]
+    assert out["results"][0]["reason"] == "New to Alex and Riley · TMDB 8.5 ★"
+    assert _aud(con, "never_watched", "Riley")["results"][1]["reason"] == "New to Riley · TMDB 7.9 ★"
 
 
 def test_unresolved_recent_watch_counts_for_everyone(con):
@@ -483,9 +483,9 @@ def test_unresolved_over_ten_years_counts_for_adults_only(con):
     con.commit()
     kids = _aud(con, "never_watched", "kids")
     assert sorted(r["title"] for r in kids["results"]) == ["Harry Potter and the Philosopher's Stone", "Toy Story"]
-    assert all(r["seen_by"] == ["Nick", "Lauren"] for r in kids["results"])
+    assert all(r["seen_by"] == ["Nick", "Sam"] for r in kids["results"])
     assert _aud(con, "never_watched", "adults")["results"] == []
-    assert [r["title"] for r in _aud(con, "never_watched", "Nick,Midge")["results"]] == []
+    assert [r["title"] for r in _aud(con, "never_watched", "Nick,Jordan")["results"]] == []
 
 
 def test_dateless_unresolved_watch_counts_for_everyone(con):
@@ -535,10 +535,10 @@ def test_next_in_franchise_per_audience(con):
     for tid in hp[:2]:
         _watch(con, tid, _ago(400), who=EVERYONE, ids=ids)
     for tid in hp[2:4]:
-        _watch(con, tid, _ago(100), who=("Midge",), ids=ids)
-    twins = _aud(con, "next_in_franchise", "Alice,Paige")
-    assert [(r["title"], r["seen_by"], r["reason"]) for r in twins["results"]] == [
-        ("Harry Potter and the Prisoner of Azkaban", ["Midge"],
+        _watch(con, tid, _ago(100), who=("Jordan",), ids=ids)
+    pair = _aud(con, "next_in_franchise", "Alex,Riley")
+    assert [(r["title"], r["seen_by"], r["reason"]) for r in pair["results"]] == [
+        ("Harry Potter and the Prisoner of Azkaban", ["Jordan"],
          "Harry Potter Collection · Next after Harry Potter and the Chamber of Secrets")]
     kids = _aud(con, "next_in_franchise", "kids")
     assert [(r["title"], r["seen_by"], r["reason"]) for r in kids["results"]] == [
@@ -550,10 +550,10 @@ def test_next_in_franchise_gap_fill_per_audience(con):
     ids = seed_people(con)
     seed_title(con, 862)
     ts3 = seed_title(con, 10193)
-    _watch(con, ts3, _ago(10), who=("Alice",), ids=ids)
-    assert _picks(_aud(con, "next_in_franchise", "Alice")) == [
+    _watch(con, ts3, _ago(10), who=("Alex",), ids=ids)
+    assert _picks(_aud(con, "next_in_franchise", "Alex")) == [
         ("Toy Story", "Toy Story Collection · Before Toy Story 3 (watched)")]
-    out = _aud(con, "next_in_franchise", "Paige")
+    out = _aud(con, "next_in_franchise", "Riley")
     assert out["results"] == [] and out["hint"] == "No series in progress. Try mode=start_franchise."
 
 
@@ -564,8 +564,8 @@ def test_start_franchise_per_audience(con):
     assert _franchise(con, "start_franchise")["results"] == []
     kids = _aud(con, "start_franchise", "kids")
     assert [(r["title"], r["seen_by"], r["reason"]) for r in kids["results"]] == [
-        ("Cars", ["Nick", "Lauren"], "Start the Cars Collection · 2 owned")]
-    assert _aud(con, "start_franchise", "Lauren,Alice")["results"] == []
+        ("Cars", ["Nick", "Sam"], "Start the Cars Collection · 2 owned")]
+    assert _aud(con, "start_franchise", "Sam,Alex")["results"] == []
     out = _aud(con, "start_franchise", "adults", max_runtime=100)
     assert out["results"] == [] and out["hint"] == "No unstarted series with 2+ owned films. Try mode=never_watched."
     out = _aud(con, "start_franchise", "kids", max_runtime=100)
@@ -584,7 +584,7 @@ def test_forgotten_gems_uses_audience_last_watch(con):
         ("Toy Story", "Rated 9.0 ★ · Not watched in 24 months", list(EVERYONE))]
     assert kids["results"][0]["last_watched"] == _ago(30)   # the household field is unchanged
     assert _aud(con, "forgotten_gems", "adults")["results"] == []
-    assert _aud(con, "forgotten_gems", "Paige")["results"][0]["title"] == "Toy Story"
+    assert _aud(con, "forgotten_gems", "Riley")["results"][0]["title"] == "Toy Story"
 
 
 def test_forgotten_gems_months_count_from_the_pacific_day(con, utc_host):
@@ -598,9 +598,9 @@ def test_forgotten_gems_months_count_from_the_pacific_day(con, utc_host):
 def test_forgotten_gems_audience_never_and_dateless(con):
     ids = seed_people(con)
     tid = seed_title(con, 862, rating=9.0)
-    _watch(con, tid, None, who=("Midge",), ids=ids)
-    assert _aud(con, "forgotten_gems", "Midge")["results"][0]["reason"] == "Rated 9.0 ★ · Historical watch (Date unknown)"
-    assert _aud(con, "forgotten_gems", "Alice")["results"][0]["reason"] == "Rated 9.0 ★ · Never logged as watched"
+    _watch(con, tid, None, who=("Jordan",), ids=ids)
+    assert _aud(con, "forgotten_gems", "Jordan")["results"][0]["reason"] == "Rated 9.0 ★ · Historical watch (Date unknown)"
+    assert _aud(con, "forgotten_gems", "Alex")["results"][0]["reason"] == "Rated 9.0 ★ · Never logged as watched"
 
 
 def test_franchise_filter_still_after_pick_with_audience(con):
@@ -651,8 +651,8 @@ def test_no_people_table_is_no_people(tmp_path):
 def test_resolve_audience_odd_digit_tokens_are_unknown(con, token):
     seed_people(con)
     with pytest.raises(recommend.ParamError) as e:
-        recommend.resolve_audience(con, f"Alice,{token}")
-    assert str(e.value) == f"Unknown person: {token}. People: Nick, Lauren, Midge, Alice, Paige."
+        recommend.resolve_audience(con, f"Alex,{token}")
+    assert str(e.value) == f"Unknown person: {token}. People: Nick, Sam, Jordan, Alex, Riley."
 
 
 def test_everyone_with_everyone_inactive_is_no_people(con):
@@ -666,7 +666,7 @@ def test_everyone_with_everyone_inactive_is_no_people(con):
 
 def test_seen_by_includes_inactive_person_on_assumed_everyone_watch(con):
     seed_people(con)
-    con.execute("UPDATE people SET active = 0 WHERE name = 'Paige'")
+    con.execute("UPDATE people SET active = 0 WHERE name = 'Riley'")
     con.commit()
     _watch(con, seed_title(con, 862), _ago(30))     # Toy Story, nobody recorded: assumed_everyone
     out = _aud(con, "quick_picks", "Nick")
@@ -713,9 +713,9 @@ def test_seen_cte_and_attendance_of_agree_on_boundaries(con):
     tid = seed_title(con, 9806)
     wid = con.execute("INSERT INTO watches (title_id, watched_date, date_bucket) VALUES (?, ?, 'over_10_years')",
                       (tid, today_s)).lastrowid
-    con.execute("INSERT INTO watch_people (watch_id, person_id) SELECT ?, id FROM people WHERE name = 'Midge'", (wid,))
+    con.execute("INSERT INTO watch_people (watch_id, person_id) SELECT ?, id FROM people WHERE name = 'Jordan'", (wid,))
     con.commit()
     w = con.execute("SELECT * FROM watches WHERE id = ?", (wid,)).fetchone()
     assert recommend.attendance_of(w, True, today) == "recorded"
     assert [r[0] for r in con.execute(f"WITH {recommend.SEEN_CTE} SELECT p.name FROM seen s JOIN people p "
-                                      "ON p.id = s.person_id WHERE s.title_id = ?", (tid,))] == ["Midge"]
+                                      "ON p.id = s.person_id WHERE s.title_id = ?", (tid,))] == ["Jordan"]

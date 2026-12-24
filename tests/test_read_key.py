@@ -1,6 +1,6 @@
 """MATINEE_READ_KEY reads /admin/api (watch notes included) and can't write.
 
-Scenario: The Dark Knight (TMDB 155), rating 9.5, one watch on 2026-11-07 with the note "girls loved it".
+Scenario: The Dark Knight (TMDB 155), rating 9.5, one watch on 2026-11-07 with the note "kids loved it".
 """
 import pytest
 
@@ -8,7 +8,7 @@ import app as matinee
 from app import app, db, init_db
 from conftest import seed_title
 
-NOTE = "girls loved it"
+NOTE = "kids loved it"
 API_KEY = "test-write-key-0123456789"
 READ_KEY = "test-read-key-9876543210"
 

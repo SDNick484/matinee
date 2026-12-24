@@ -169,15 +169,15 @@ def test_want_and_add_to_a_wish_list_on_the_title_page(server, browser, dark_kni
 
     page.click("#btn-wish")
     page.wait_for_selector(".wish-person")
-    assert page.locator(".wish-person").count() == 2           # Nick and Lauren, from the Wish Lists app
-    page.click(".wish-person:has-text('Lauren')")
+    assert page.locator(".wish-person").count() == 2           # Nick and Sam, from the Wish Lists app
+    page.click(".wish-person:has-text('Sam')")
     page.click("#btn-wish-add")
     page.wait_for_function("document.querySelector('#want-block .want-pushed')")
-    assert "Lauren" in page.locator(".want-pushed").inner_text()
+    assert "Sam" in page.locator(".want-pushed").inner_text()
     [(pid, item)] = stub.posts
     assert pid == 3 and item["url"] == "https://www.amazon.com/s?k=The+Dark+Knight+2008+4K+UHD"
     assert item["notes"] == "Movie · 4K UHD · TMDB 155"
-    assert _rows("SELECT person_name, wanted_format FROM wish_items") == [("Lauren", "4K UHD")]
+    assert _rows("SELECT person_name, wanted_format FROM wish_items") == [("Sam", "4K UHD")]
     _no_sideways_scroll(page)
     assert errors == []
 
@@ -238,7 +238,7 @@ def test_the_wanted_view_lists_every_want_as_poster_rows(server, browser, dark_k
                 "'2026-11-01 10:00:00')", (sa,))
     con.execute("INSERT INTO wants (title_id, wanted_format, created_at) VALUES (?, NULL, '2026-11-12 10:00:00')",
                 (dark_knight,))
-    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Lauren', 55)", (sa,))
+    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Sam', 55)", (sa,))
     con.commit()
     con.close()
     page, errors = _page(browser)
@@ -250,7 +250,7 @@ def test_the_wanted_view_lists_every_want_as_poster_rows(server, browser, dark_k
     assert "The Dark Knight" in rows.nth(0).inner_text() and "Any format" in rows.nth(0).inner_text()
     assert "Owned: Digital HD" in rows.nth(0).inner_text()
     assert "Spirited Away" in rows.nth(1).inner_text() and "4K UHD" in rows.nth(1).inner_text()
-    assert "Lauren" in rows.nth(1).inner_text() and "the Ghibli box" in rows.nth(1).inner_text()
+    assert "Sam" in rows.nth(1).inner_text() and "the Ghibli box" in rows.nth(1).inner_text()
     _no_sideways_scroll(page)
     rows.nth(1).click()
     page.wait_for_selector(".detail-view")
@@ -261,7 +261,7 @@ def test_the_wanted_view_lists_every_want_as_poster_rows(server, browser, dark_k
 def test_the_public_pages_know_nothing_about_wants(server, browser, dark_knight):
     import app as core
     con = core.connect()
-    con.execute("INSERT INTO wants (title_id, wanted_format, note) VALUES (?, '4K UHD', 'for Grandma Ann')", (dark_knight,))
+    con.execute("INSERT INTO wants (title_id, wanted_format, note) VALUES (?, '4K UHD', 'for Grandma Casey')", (dark_knight,))
     con.commit()
     con.close()
     page, errors = _page(browser)

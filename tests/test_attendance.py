@@ -1,6 +1,6 @@
 """Attendance on watches (schema v9): who was in the room for each watch, editor-only.
 
-Scenario: The Dark Knight (TMDB 155); the family is Nick and Lauren (adults), Midge, Alice and Paige (kids).
+Scenario: The Dark Knight (TMDB 155); the family is Nick and Sam (adults), Jordan, Alex and Riley (kids).
 """
 import datetime as dt
 
@@ -63,19 +63,19 @@ def count_watches():
 
 
 def test_log_without_attendees_records_all_active(client, tk, people):
-    client.put(f"/admin/api/people/{people['Paige']}", json={"active": False})
+    client.put(f"/admin/api/people/{people['Riley']}", json={"active": False})
     res = log(client, tk)
     assert res.status_code == 200
     w = res.get_json()["watch"]
-    expect = [people[n] for n in ("Nick", "Lauren", "Midge", "Alice")]
+    expect = [people[n] for n in ("Nick", "Sam", "Jordan", "Alex")]
     assert w["attendance"] == "recorded" and w["attendees"] == expect
     assert rows_for(w["id"]) == sorted(expect)
 
 
 def test_log_with_ids_and_with_names(client, tk, people):
-    a = log(client, tk, attendees=[people["Nick"], people["Lauren"]]).get_json()["watch"]
-    b = log(client, tk, attendees=["nick", "LAUREN"]).get_json()["watch"]
-    expect = [people["Nick"], people["Lauren"]]
+    a = log(client, tk, attendees=[people["Nick"], people["Sam"]]).get_json()["watch"]
+    b = log(client, tk, attendees=["nick", "SAM"]).get_json()["watch"]
+    expect = [people["Nick"], people["Sam"]]
     assert a["attendees"] == b["attendees"] == expect
     assert rows_for(a["id"]) == rows_for(b["id"]) == sorted(expect)
     assert a["attendance"] == "recorded"
@@ -91,7 +91,7 @@ def test_log_empty_list_400_and_writes_nothing(client, tk, people):
 def test_log_unknown_person_400_and_writes_nothing(client, tk, people):
     res = log(client, tk, attendees=["Nick", "Bob"])
     assert res.status_code == 400
-    assert res.get_json() == {"error": "Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige."}
+    assert res.get_json() == {"error": "Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley."}
     assert count_watches() == 0
     assert db().execute("SELECT count(*) FROM watch_people").fetchone()[0] == 0
 
@@ -140,11 +140,11 @@ def test_log_with_no_people_writes_no_rows(client, tk):
 
 
 def test_explicit_inactive_person_is_accepted(client, tk, people):
-    client.put(f"/admin/api/people/{people['Paige']}", json={"active": False})
-    by_id = log(client, tk, attendees=[people["Paige"]]).get_json()["watch"]
-    by_name = log(client, tk, attendees=["Paige", "Nick"]).get_json()["watch"]
-    assert by_id["attendees"] == [people["Paige"]]
-    assert by_name["attendees"] == [people["Nick"], people["Paige"]]  # sort order, not request order
+    client.put(f"/admin/api/people/{people['Riley']}", json={"active": False})
+    by_id = log(client, tk, attendees=[people["Riley"]]).get_json()["watch"]
+    by_name = log(client, tk, attendees=["Riley", "Nick"]).get_json()["watch"]
+    assert by_id["attendees"] == [people["Riley"]]
+    assert by_name["attendees"] == [people["Nick"], people["Riley"]]  # sort order, not request order
     assert by_name["attendance"] == "recorded"
 
 
@@ -156,20 +156,20 @@ def test_put_attendees_replaces_and_resolves(client, tk, people):
     detail = client.get(f"/admin/api/titles/{tk}").get_json()["watches"][0]
     assert detail["attendance"] == "assumed_everyone"
     res = client.put(f"/admin/api/titles/{tk}/watches/{wid}/attendees",
-                     json={"attendees": [people["Nick"], "Lauren"]})
+                     json={"attendees": [people["Nick"], "Sam"]})
     assert res.status_code == 200
     w = res.get_json()["watch"]
-    assert w["id"] == wid and w["attendance"] == "recorded" and w["attendees"] == [people["Nick"], people["Lauren"]]
-    assert rows_for(wid) == sorted([people["Nick"], people["Lauren"]])
-    res = client.put(f"/admin/api/titles/{tk}/watches/{wid}/attendees", json={"attendees": ["Midge"]})
-    assert res.get_json()["watch"]["attendees"] == [people["Midge"]]
-    assert rows_for(wid) == [people["Midge"]]
+    assert w["id"] == wid and w["attendance"] == "recorded" and w["attendees"] == [people["Nick"], people["Sam"]]
+    assert rows_for(wid) == sorted([people["Nick"], people["Sam"]])
+    res = client.put(f"/admin/api/titles/{tk}/watches/{wid}/attendees", json={"attendees": ["Jordan"]})
+    assert res.get_json()["watch"]["attendees"] == [people["Jordan"]]
+    assert rows_for(wid) == [people["Jordan"]]
 
 
 def test_put_attendees_bad_input_keeps_old_rows(client, tk, people):
     wid = log(client, tk, attendees=["Nick"]).get_json()["watch"]["id"]
     for body, msg in (({"attendees": []}, "A watch needs at least one person."),
-                      ({"attendees": ["Bob"]}, "Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige.")):
+                      ({"attendees": ["Bob"]}, "Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley.")):
         res = client.put(f"/admin/api/titles/{tk}/watches/{wid}/attendees", json=body)
         assert res.status_code == 400 and res.get_json() == {"error": msg}
     assert rows_for(wid) == [people["Nick"]]
@@ -194,17 +194,17 @@ def test_delete_watch_removes_rows(client, tk, people):
 def test_deactivate_keeps_attendance(client, tk, people):
     wid = log(client, tk).get_json()["watch"]["id"]
     before = {p["id"]: p["watch_count"] for p in client.get("/admin/api/people").get_json()["people"]}
-    assert before[people["Paige"]] == 1
-    res = client.put(f"/admin/api/people/{people['Paige']}", json={"active": False})
+    assert before[people["Riley"]] == 1
+    res = client.put(f"/admin/api/people/{people['Riley']}", json={"active": False})
     assert res.status_code == 200 and res.get_json()["person"]["watch_count"] == 1
-    assert people["Paige"] in rows_for(wid)
+    assert people["Riley"] in rows_for(wid)
     after = {p["id"]: p["watch_count"] for p in client.get("/admin/api/people").get_json()["people"]}
     assert after == before
 
 
 def test_attendance_values_on_detail(client, tk, people):
     con = db()
-    adults = [people["Nick"], people["Lauren"]]
+    adults = [people["Nick"], people["Sam"]]
     everyone = list(people.values())
     for day, bucket in ((years_ago(11), None), (years_ago(9), None), (None, "over_10_years"), (None, "unknown")):
         con.execute("INSERT INTO watches (title_id, watched_date, date_bucket) VALUES (?, ?, ?)", (tk, day, bucket))
@@ -219,7 +219,7 @@ def test_attendance_values_on_detail(client, tk, people):
 
 def test_assumed_attendees_include_inactive_people(client, tk, people):
     """R2: the effective attendees are exactly who SEEN_CTE counts, active or not."""
-    client.put(f"/admin/api/people/{people['Paige']}", json={"active": False})
+    client.put(f"/admin/api/people/{people['Riley']}", json={"active": False})
     client.put(f"/admin/api/people/{people['Nick']}", json={"active": False})
     db().execute("INSERT INTO watches (title_id, watched_date) VALUES (?, ?)", (tk, years_ago(1)))
     db().commit()
@@ -229,21 +229,21 @@ def test_assumed_attendees_include_inactive_people(client, tk, people):
 
 
 def test_recorded_watch_lists_only_its_people(client, tk, people):
-    log(client, tk, attendees=["Midge", "Nick"])
+    log(client, tk, attendees=["Jordan", "Nick"])
     d = client.get(f"/admin/api/titles/{tk}").get_json()
     assert d["watches"][0]["attendance"] == "recorded"
-    assert d["watches"][0]["attendees"] == [people["Nick"], people["Midge"]]
-    assert d["seen_by"] == [people["Nick"], people["Midge"]]
+    assert d["watches"][0]["attendees"] == [people["Nick"], people["Jordan"]]
+    assert d["seen_by"] == [people["Nick"], people["Jordan"]]
 
 
 def test_title_seen_by(client, tk, people):
-    """Spec 6.4: one recorded watch with Nick and Lauren, one old watch assumed for adults."""
-    log(client, tk, attendees=["Nick", "Lauren"], notes="girls at Grandma's")
+    """Spec 6.4: one recorded watch with Nick and Sam, one old watch assumed for adults."""
+    log(client, tk, attendees=["Nick", "Sam"], notes="kids at Grandma's")
     db().execute("INSERT INTO watches (title_id, watched_date, date_bucket) VALUES (?, '2015-06-01', 'over_10_years')",
                  (tk,))
     db().commit()
     d = client.get(f"/admin/api/titles/{tk}").get_json()
-    assert d["seen_by"] == [people["Nick"], people["Lauren"]]
+    assert d["seen_by"] == [people["Nick"], people["Sam"]]
     assert [w["attendance"] for w in d["watches"]] == ["recorded", "assumed_adults"]
 
 
@@ -293,32 +293,32 @@ def test_ten_plus_years_without_attendees_records_the_active_adults(client, prin
     assert res.status_code == 200
     w = res.get_json()["watch"]
     assert w["date_bucket"] == "over_10_years"
-    assert w["attendance"] == "recorded" and w["attendees"] == [people["Nick"], people["Lauren"]]
-    assert rows_for(w["id"]) == sorted([people["Nick"], people["Lauren"]])
-    assert seen_by_names(client, princess_bride) == ["Nick", "Lauren"]   # "has Paige seen it?" -> no
+    assert w["attendance"] == "recorded" and w["attendees"] == [people["Nick"], people["Sam"]]
+    assert rows_for(w["id"]) == sorted([people["Nick"], people["Sam"]])
+    assert seen_by_names(client, princess_bride) == ["Nick", "Sam"]   # "has Riley seen it?" -> no
 
 
-def test_ten_plus_years_with_midge_switched_on_is_stored_as_sent(client, princess_bride, people):
-    sent = [people["Nick"], people["Lauren"], people["Midge"]]
+def test_ten_plus_years_with_jordan_switched_on_is_stored_as_sent(client, princess_bride, people):
+    sent = [people["Nick"], people["Sam"], people["Jordan"]]
     w = log_bucket(client, princess_bride, "over_10_years", attendees=sent).get_json()["watch"]
     assert w["attendees"] == sent
-    assert seen_by_names(client, princess_bride) == ["Nick", "Lauren", "Midge"]
+    assert seen_by_names(client, princess_bride) == ["Nick", "Sam", "Jordan"]
 
 
 def test_ten_plus_years_explicit_everyone_is_stored_as_sent(client, princess_bride, people):
-    everyone = [people[n] for n in ("Nick", "Lauren", "Midge", "Alice", "Paige")]
+    everyone = [people[n] for n in ("Nick", "Sam", "Jordan", "Alex", "Riley")]
     w = log_bucket(client, princess_bride, "over_10_years", attendees=everyone).get_json()["watch"]
     assert w["attendees"] == everyone
 
 
 def test_ten_plus_years_skips_an_inactive_adult(client, princess_bride, people):
-    client.put(f"/admin/api/people/{people['Lauren']}", json={"active": False})
+    client.put(f"/admin/api/people/{people['Sam']}", json={"active": False})
     w = log_bucket(client, princess_bride, "over_10_years").get_json()["watch"]
     assert w["attendees"] == [people["Nick"]]
 
 
 def test_ten_plus_years_with_no_active_adult_stays_assumed_adults(client, princess_bride, people):
-    for n in ("Nick", "Lauren"):
+    for n in ("Nick", "Sam"):
         client.put(f"/admin/api/people/{people[n]}", json={"active": False})
     w = log_bucket(client, princess_bride, "over_10_years").get_json()["watch"]
     assert rows_for(w["id"]) == []
@@ -329,7 +329,7 @@ def test_ten_plus_years_with_no_active_adult_stays_assumed_adults(client, prince
                                   {"date_bucket": "unknown"}, {"date_bucket": "past_year"}])
 def test_other_logs_still_default_to_everyone(client, princess_bride, people, body):
     w = client.post(f"/admin/api/titles/{princess_bride}/watches", json=body).get_json()["watch"]
-    assert w["attendees"] == [people[n] for n in ("Nick", "Lauren", "Midge", "Alice", "Paige")]
+    assert w["attendees"] == [people[n] for n in ("Nick", "Sam", "Jordan", "Alex", "Riley")]
 
 
 @pytest.mark.parametrize("bucket", ["someday", "last week", "fortnight"])
@@ -349,17 +349,17 @@ def test_ten_plus_years_with_no_people_writes_no_rows(client, princess_bride):
 
 def test_explicit_date_over_ten_years_back_records_the_active_adults(client, princess_bride, people):
     w = log(client, princess_bride, watched_date=years_ago(12)).get_json()["watch"]
-    assert w["attendees"] == [people["Nick"], people["Lauren"]]
-    assert seen_by_names(client, princess_bride) == ["Nick", "Lauren"]
+    assert w["attendees"] == [people["Nick"], people["Sam"]]
+    assert seen_by_names(client, princess_bride) == ["Nick", "Sam"]
 
 
 def test_explicit_date_inside_ten_years_records_everyone(client, princess_bride, people):
     w = log(client, princess_bride, watched_date=years_ago(9)).get_json()["watch"]
-    assert w["attendees"] == [people[n] for n in ("Nick", "Lauren", "Midge", "Alice", "Paige")]
+    assert w["attendees"] == [people[n] for n in ("Nick", "Sam", "Jordan", "Alex", "Riley")]
 
 
 def test_old_explicit_date_with_attendees_is_stored_as_sent(client, princess_bride, people):
-    sent = [people["Nick"], people["Midge"]]
+    sent = [people["Nick"], people["Jordan"]]
     w = log(client, princess_bride, watched_date=years_ago(12), attendees=sent).get_json()["watch"]
     assert w["attendees"] == sent
 
@@ -369,8 +369,8 @@ def test_new_default_matches_the_read_time_rule(client, princess_bride, people):
     import recommend
     cases = [{"watched_date": years_ago(12)}, {"watched_date": years_ago(9)}, {"date_bucket": "over_10_years"},
              {"date_bucket": "5_10_years"}, {"date_bucket": "unknown"}, {"watched_date": None}]
-    adults, everyone = [people["Nick"], people["Lauren"]], [people[n] for n in ("Nick", "Lauren", "Midge", "Alice",
-                                                                                "Paige")]
+    adults, everyone = [people["Nick"], people["Sam"]], [people[n] for n in ("Nick", "Sam", "Jordan", "Alex",
+                                                                                "Riley")]
     for body in cases:
         w = client.post(f"/admin/api/titles/{princess_bride}/watches", json=body).get_json()["watch"]
         expected = adults if recommend.attendance_of(w, False) == "assumed_adults" else everyone

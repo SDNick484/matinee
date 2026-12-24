@@ -4,7 +4,7 @@
 Same harness and skip guard as tests/test_people_ui.py (whose fixtures it reuses), against the real app and a
 temporary database: the CI "ui-smoke" job runs this file and fails if any test here is skipped.
 
-Scenario: Nick and Lauren are the household, "Media Cabinet" is a shelf holding no copies, and Watch Soon is the
+Scenario: Nick and Sam are the household, "Media Cabinet" is a shelf holding no copies, and Watch Soon is the
 only list.
 """
 import pytest
@@ -22,7 +22,7 @@ VIEWPORTS = pytest.mark.parametrize("width", [412, 360], ids=["412px", "360px"])
 def seeded(server):
     con = core.connect()
     con.execute("INSERT INTO people (name, kind, color, sort_order, active) VALUES ('Nick', 'adult', 'green', 0, 1)")
-    con.execute("INSERT INTO people (name, kind, color, sort_order, active) VALUES ('Lauren', 'adult', 'blue', 1, 1)")
+    con.execute("INSERT INTO people (name, kind, color, sort_order, active) VALUES ('Sam', 'adult', 'blue', 1, 1)")
     con.execute("INSERT INTO locations (name) VALUES ('Media Cabinet')")
     con.commit()
     con.close()
@@ -73,7 +73,7 @@ def test_every_control_is_a_44_px_target(seeded, browser):
 def test_add_a_person_a_location_and_a_list_from_the_page(seeded, browser):
     page, errors = _settings(browser, seeded)
 
-    page.fill("#person-add-name", "Midge")
+    page.fill("#person-add-name", "Jordan")
     page.select_option("#person-add-kind", "kid")
     page.click("#add-person-form button[type=submit]")
     page.wait_for_function("document.querySelectorAll('#settings-people-body .people-row').length === 3")
@@ -90,7 +90,7 @@ def test_add_a_person_a_location_and_a_list_from_the_page(seeded, browser):
     page.wait_for_function("document.querySelectorAll('#settings-lists-body .lists-row').length === 2")
 
     con = core.connect()
-    assert tuple(con.execute("SELECT kind FROM people WHERE name = 'Midge'").fetchone()) == ("kid",)
+    assert tuple(con.execute("SELECT kind FROM people WHERE name = 'Jordan'").fetchone()) == ("kid",)
     assert tuple(con.execute("SELECT parent_id IS NOT NULL FROM locations WHERE name = 'Shelf 2'").fetchone()) == (1,)
     assert tuple(con.execute("SELECT season_start, season_end FROM lists WHERE name = 'Halloween'").fetchone()) == ("10-01", "10-31")
     con.close()

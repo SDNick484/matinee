@@ -605,8 +605,8 @@ def test_run_tool_passes_audience(lib):
     with app.app_context():
         con = db()
         p = seed_people(con)
-        for name, who in (("inside_out", ("Nick", "Lauren")),
-                          ("toy_story_3", ("Nick", "Lauren", "Midge", "Alice", "Paige"))):
+        for name, who in (("inside_out", ("Nick", "Sam")),
+                          ("toy_story_3", ("Nick", "Sam", "Jordan", "Alex", "Riley"))):
             wid = con.execute("INSERT INTO watches (title_id, watched_date) VALUES (?, date('now', '-1 day'))",
                               (lib.ids[name],)).lastrowid
             for w in who:
@@ -615,7 +615,7 @@ def test_run_tool_passes_audience(lib):
     io_id = lib.ids["inside_out"]
     fake = lib.script(resp(tool_use("get_recommendations", {"mode": "never_watched", "audience": "kids"})),
                       resp(show("Inside Out.", [io_id])))
-    body = post(lib.client, [{"q": "something the girls haven't seen"}]).get_json()
+    body = post(lib.client, [{"q": "something the kids haven't seen"}]).get_json()
     result = fake.bodies[1]["messages"][2]["content"][0]
     assert "is_error" not in result
     assert "Inside Out" in result["content"] and "Toy Story 3" not in result["content"]
@@ -644,12 +644,12 @@ def recorded(name):
     return json.loads((FIXTURES_ASK / f"{name}.json").read_text())
 
 
-SPIRITED_NOTE = "Paige fell asleep before the bathhouse."
+SPIRITED_NOTE = "Riley fell asleep before the bathhouse."
 
 
 @pytest.fixture
 def spirited(lib):
-    """Spirited Away watched on 2026-10-17 by Alice and Paige, with a watch note; The Dark Knight watched 2026-11-03."""
+    """Spirited Away watched on 2026-10-17 by Alex and Riley, with a watch note; The Dark Knight watched 2026-11-03."""
     from conftest import seed_people
     with app.app_context():
         con = db()
@@ -657,7 +657,7 @@ def spirited(lib):
         sid = seed_title(con, 129, copies=("Blu-ray",))
         wid = con.execute("INSERT INTO watches (title_id, watched_date, notes) VALUES (?, '2026-10-17', ?)",
                           (sid, SPIRITED_NOTE)).lastrowid
-        for name in ("Alice", "Paige"):
+        for name in ("Alex", "Riley"):
             con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (?, ?)", (wid, p[name]))
         con.execute("INSERT INTO watches (title_id, watched_date) VALUES (?, '2026-11-03')", (lib.ids["dark_knight"],))
         con.commit()
@@ -675,8 +675,8 @@ def test_database_mode_carries_dates_attendees_and_notes(spirited):
     assert err is None
     (w,) = movie["watches"]
     assert w["watched_date"] == "2026-10-17" and w["notes"] == SPIRITED_NOTE
-    assert sorted(w["attendees"]) == ["Alice", "Paige"]
-    assert sorted(movie["seen_by"]) == ["Alice", "Paige"] and "Nick" in movie["not_seen_by"]
+    assert sorted(w["attendees"]) == ["Alex", "Riley"]
+    assert sorted(movie["seen_by"]) == ["Alex", "Riley"] and "Nick" in movie["not_seen_by"]
     assert not {"code_status", "purchased_on", "price_cents"} & {k for c in movie["copies"] for k in c}
 
 
@@ -685,13 +685,13 @@ def test_who_watched_spirited_away_with_us(spirited):
     fake = spirited.script(
         resp(tool_use("search_collection", {"query": "spirited away"}, "toolu_a")),
         resp(tool_use("get_movie", {"title_id": sid}, "toolu_b")),
-        resp(show("Alice and Paige watched Spirited Away with you on 2026-10-17.", [sid])))
+        resp(show("Alex and Riley watched Spirited Away with you on 2026-10-17.", [sid])))
     r = post(spirited.client, [{"q": "who watched Spirited Away with us"}])
     body = r.get_json()
-    assert r.status_code == 200 and "Alice" in body["answer"] and "Paige" in body["answer"]
+    assert r.status_code == 200 and "Alex" in body["answer"] and "Riley" in body["answer"]
     assert [i["id"] for i in body["items"]] == [sid]
     movie = fake.bodies[2]["messages"][-1]["content"][0]["content"]  # what the model was shown for get_movie
-    for needle in ("2026-10-17", "Alice", "Paige", SPIRITED_NOTE):
+    for needle in ("2026-10-17", "Alex", "Riley", SPIRITED_NOTE):
         assert needle in movie
     assert "Today is" in fake.bodies[0]["system"]  # so "last October" has a year
 
@@ -704,7 +704,7 @@ def test_what_did_we_watch_in_october(spirited):
     body = post(spirited.client, [{"q": "what did we watch in October"}]).get_json()
     shown = fake.bodies[1]["messages"][-1]["content"][0]
     assert "is_error" not in shown and "2026-10-17" in shown["content"] and "Spirited Away" in shown["content"]
-    assert "Alice" not in shown["content"] and SPIRITED_NOTE not in shown["content"]  # the calendar is titles and dates
+    assert "Alex" not in shown["content"] and SPIRITED_NOTE not in shown["content"]  # the calendar is titles and dates
     assert [i["id"] for i in body["items"]] == [sid]  # an id the model invented (424242) is dropped
     bad = ask_run("watch_calendar", {"month": "October"})
     assert bad[0] is None and "month must look like" in bad[1]
@@ -720,7 +720,7 @@ def test_unseen_by_and_system_prompt_cover_attendance_questions(spirited):
     import ask
     for needle in ("get_movie", "attendees", "unseen_by", "watch_calendar"):
         assert needle in ask.SYSTEM
-    result, err = ask_run("search_collection", {"unseen_by": "Alice"})
+    result, err = ask_run("search_collection", {"unseen_by": "Alex"})
     assert err is None and "Spirited Away" not in json.dumps(result) and "Inside Out" in json.dumps(result)
 
 

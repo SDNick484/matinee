@@ -117,7 +117,7 @@ def test_wants_table_refuses_nonsense_whatever_wrote_it(client, dark_knight, pad
 def test_deleting_a_title_deletes_its_want_and_history(client, dark_knight):
     con = db()
     con.execute("INSERT INTO wants (title_id, wanted_format) VALUES (?, '4K UHD')", (dark_knight,))
-    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Lauren', 55)",
+    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Sam', 55)",
                 (dark_knight,))
     con.commit()
     assert client.delete(f"/admin/api/titles/{dark_knight}", headers=bearer()).status_code == 200
@@ -266,7 +266,7 @@ def test_no_format_means_any_copy(client, paddington):
 
 
 def test_note_is_trimmed_and_blank_means_none(client, paddington):
-    assert want(client, title_id=paddington, note="  for Grandma Ann  ").get_json()["want"]["note"] == "for Grandma Ann"
+    assert want(client, title_id=paddington, note="  for Grandma Casey  ").get_json()["want"]["note"] == "for Grandma Casey"
     assert want(client, title_id=paddington, note="   ").get_json()["want"]["note"] is None
     assert want(client, title_id=paddington, note="x" * 140).status_code == 200
 
@@ -314,10 +314,10 @@ def test_removing_a_want_keeps_the_push_history(client, dark_knight):
     want(client, title_id=dark_knight, format="4K UHD")
     con = db()
     con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id, wanted_format) "
-                "VALUES (?, 3, 'Lauren', 55, '4K UHD')", (dark_knight,))
+                "VALUES (?, 3, 'Sam', 55, '4K UHD')", (dark_knight,))
     con.commit()
     client.delete(f"/admin/api/titles/{dark_knight}/want", headers=bearer())
-    assert editor_title(client, dark_knight)["wishes"][0]["person_name"] == "Lauren"
+    assert editor_title(client, dark_knight)["wishes"][0]["person_name"] == "Sam"
 
 
 # ---------------------------------------------------------------- TMDB errors keep the existing shapes
@@ -351,15 +351,15 @@ def test_wants_list_is_newest_first_with_owned_formats_and_pushed_to(client, dar
     want(client, title_id=dark_knight, format="4K UHD", note="steelbook if they have it")
     con = db()
     con.execute("UPDATE wants SET created_at='2026-11-01 10:00:00' WHERE title_id != ?", (dark_knight,))
-    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Lauren', 55)",
+    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Sam', 55)",
                 (dark_knight,))
-    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Lauren', 56)",
+    con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id) VALUES (?, 3, 'Sam', 56)",
                 (dark_knight,))
     con.commit()
     rows = client.get("/admin/api/wants", headers=bearer()).get_json()["wants"]
     assert [r["title"] for r in rows] == ["The Dark Knight", "Spirited Away"]
     dk, sa = rows
-    assert dk["owned_formats"] == ["Digital HD"] and dk["pushed_to"] == ["Lauren"]   # once, not twice
+    assert dk["owned_formats"] == ["Digital HD"] and dk["pushed_to"] == ["Sam"]   # once, not twice
     assert (dk["wanted_format"], dk["note"], dk["year"], dk["tmdb_id"]) == ("4K UHD", "steelbook if they have it",
                                                                           2008, 155)
     assert sa["owned_formats"] == [] and sa["pushed_to"] == []
@@ -408,10 +408,10 @@ def test_clearing_keeps_the_wish_items(client, dark_knight):
     want(client, title_id=dark_knight, format="4K UHD")
     con = db()
     con.execute("INSERT INTO wish_items (title_id, person_id, person_name, item_id, wanted_format) "
-                "VALUES (?, 3, 'Lauren', 55, '4K UHD')", (dark_knight,))
+                "VALUES (?, 3, 'Sam', 55, '4K UHD')", (dark_knight,))
     con.commit()
     add_copy(client, dark_knight, fmt="4K UHD")
-    assert db().execute("SELECT person_name FROM wish_items").fetchall()[0][0] == "Lauren"
+    assert db().execute("SELECT person_name FROM wish_items").fetchall()[0][0] == "Sam"
 
 
 def test_a_bad_copy_does_not_clear_the_want(client, dark_knight):
@@ -460,7 +460,7 @@ class StubWishlist:
 
     def __init__(self, people=None, fail_with=None):
         self.people = people if people is not None else [
-            {"id": 1, "name": "Nick", "color": "#2e7d32"}, {"id": 3, "name": "Lauren", "color": "#1565c0"}]
+            {"id": 1, "name": "Nick", "color": "#2e7d32"}, {"id": 3, "name": "Sam", "color": "#1565c0"}]
         self.posts, self.headers, self.fail_with = [], [], fail_with
         stub = self
 
@@ -518,23 +518,23 @@ def spirited_away(client):
 def test_the_wish_lists_people_come_from_the_other_app(client, stub):
     res = client.get("/admin/api/wishlist/people", headers=bearer())
     assert res.get_json() == {"people": [{"id": 1, "name": "Nick", "color": "#2e7d32"},
-                                         {"id": 3, "name": "Lauren", "color": "#1565c0"}]}
+                                         {"id": 3, "name": "Sam", "color": "#1565c0"}]}
     assert stub.headers[0].get("X-Wishlist") == "1"
 
 
 def test_push_posts_one_item_with_the_search_url_and_stores_a_row(client, stub, spirited_away):
     res = client.post(f"/admin/api/titles/{spirited_away}/wishlist", headers=bearer(), json={"person_id": 3})
     assert res.status_code == 200
-    assert res.get_json() == {"ok": True, "person": "Lauren", "item_id": 55}
+    assert res.get_json() == {"ok": True, "person": "Sam", "item_id": 55}
     [(pid, item)] = stub.posts
     assert pid == 3
     assert item == {"name": "Spirited Away (2001)", "kind": "online", "priority": 2,
                     "url": "https://www.amazon.com/s?k=Spirited+Away+2001+4K+UHD",
                     "notes": "Movie · 4K UHD · TMDB 129"}
     row = db().execute("SELECT title_id, person_id, person_name, item_id, wanted_format FROM wish_items").fetchone()
-    assert tuple(row) == (spirited_away, 3, "Lauren", 55, "4K UHD")
+    assert tuple(row) == (spirited_away, 3, "Sam", 55, "4K UHD")
     d = editor_title(client, spirited_away)
-    assert [w["person_name"] for w in d["wishes"]] == ["Lauren"]
+    assert [w["person_name"] for w in d["wishes"]] == ["Sam"]
 
 
 def test_the_editors_note_and_the_want_note_go_on_the_item(client, stub):
@@ -592,7 +592,7 @@ def test_pushing_twice_records_both_and_lists_the_person_once(client, stub, spir
         client.post(f"/admin/api/titles/{spirited_away}/wishlist", headers=bearer(), json={"person_id": 3})
     assert len(stub.posts) == 2
     assert db().execute("SELECT count(*) FROM wish_items").fetchone()[0] == 2
-    assert client.get("/admin/api/wants", headers=bearer()).get_json()["wants"][0]["pushed_to"] == ["Lauren"]
+    assert client.get("/admin/api/wants", headers=bearer()).get_json()["wants"][0]["pushed_to"] == ["Sam"]
 
 
 # ---------------------------------------------------------------- availability

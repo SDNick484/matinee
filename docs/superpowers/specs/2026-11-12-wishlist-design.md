@@ -38,8 +38,8 @@ and wants a Digital 4K copy. So a want here is its own row, independent of copie
 | 1 | Model | New table `wants`, one row per title; not a copy status and not a title column | A movie can be wanted while owned in another format. |
 | 2 | Format | `wanted_format` is NULL (any copy) or one of `db.FORMATS`; checked in the app, not by a table CHECK | `FORMATS` is deliberately app-checked so a new format needs no rebuild. The 140-character note limit is mirrored by a CHECK, like `edition`. |
 | 3 | Clearing | Adding a copy deletes the want in the same transaction when the copy satisfies it (same format, or any copy for a want with no format); the response carries `"want_cleared": true`. Editing a copy's format does not clear | Buying the thing is the end of wanting it. Only `POST /admin/api/copies` is a purchase; an edit corrects a record. |
-| 4 | History | `wish_items` rows stay after the want is cleared | Cookbook keeps them; it answers "did we already put this on Lauren's list?". They go only with the title (`ON DELETE CASCADE`). |
-| 5 | Visibility | Editors only, as in Cookbook. Routes under `/admin/api`, `@editor_required`. No `want`, `wanted_format` or `wishes` key in any `/api` response | Wants are gift-adjacent: Margaret, Alice and Paige can browse the public grid. |
+| 4 | History | `wish_items` rows stay after the want is cleared | Cookbook keeps them; it answers "did we already put this on Sam's list?". They go only with the title (`ON DELETE CASCADE`). |
+| 5 | Visibility | Editors only, as in Cookbook. Routes under `/admin/api`, `@editor_required`. No `want`, `wanted_format` or `wishes` key in any `/api` response | Wants are gift-adjacent: Jordan, Alex and Riley can browse the public grid. |
 | 6 | Public grid | `list_titles` already requires a copy, so a Want-to-buy title never shows | No change. `/api/titles/<id>` still answers for an unowned title (`owned: false`) as it does today, without any want key. |
 | 7 | Module | New route-free `wishlist.py` (constants, `wishlist_call`, `wishlist_available`, want helpers). The routes stay in `app.py` | CLAUDE.md: sibling modules never import `app`. **Divergence from Cookbook**, whose `wishlist.py` imports `app` and registers its own routes. |
 | 8 | Settings | `WISHLIST_URL` (default `http://127.0.0.1:8766`) and `WISHLIST_MOVIE_URL` (default `https://www.amazon.com/s?k={q}`) live in `settings.py`; both in `.env.example`, the installer `add_setting` list and the init script `export` line | CLAUDE.md rule 7. Cookbook read them in its own module. |
@@ -103,12 +103,12 @@ decision 16.
 ```json
 {"wants": [{"title_id": 12, "tmdb_id": 129, "title": "Spirited Away", "year": 2001,
             "poster_url": "/images/129-p342.jpg?v=...", "wanted_format": "4K UHD", "note": null,
-            "owned_formats": [], "pushed_to": ["Lauren"], "created_at": "2026-11-12 18:04:11"}]}
+            "owned_formats": [], "pushed_to": ["Sam"], "created_at": "2026-11-12 18:04:11"}]}
 ```
 
 `GET` only, so `MATINEE_READ_KEY` may use it (the MCP read tool does).
 
-**`GET /admin/api/wishlist/people`** → `{"people": [{"id": 3, "name": "Lauren", "color": "blue"}]}`; 502 with the
+**`GET /admin/api/wishlist/people`** → `{"people": [{"id": 3, "name": "Sam", "color": "blue"}]}`; 502 with the
 app's message when it is down.
 
 **`POST /admin/api/titles/<id>/wishlist`**, body `{"person_id": 3, "notes": "birthday"}` (404 `No such title`; 400 `Add a want first` when the
@@ -122,7 +122,7 @@ POST http://127.0.0.1:8766/api/people/3/items
  "notes": "Movie · 4K UHD · TMDB 129 · birthday"}
 ```
 
-→ `{"ok": true, "person": "Lauren", "item_id": 55}`.
+→ `{"ok": true, "person": "Sam", "item_id": 55}`.
 
 **`POST /admin/api/copies`** gains `"want_cleared": true` in its 201 body when it deleted a want.
 **`GET /admin/api/titles/<id>`** gains `want` (object or null) and `wishes` (`[{person_name, wanted_format, created_at}]`).

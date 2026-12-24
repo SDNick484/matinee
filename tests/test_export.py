@@ -1,7 +1,7 @@
 """GET /admin/api/export.csv: one row per owned copy, spreadsheet-safe.
 
 Scenario: The Dark Knight (TMDB 155) has a 4K UHD disc on Family Room > Media Cabinet > Shelf 1 and a
-Digital HD copy on Movies Anywhere, rating 9.5, one watch on 2026-11-07 (note "girls loved it").
+Digital HD copy on Movies Anywhere, rating 9.5, one watch on 2026-11-07 (note "kids loved it").
 Amelie (TMDB 194) has one Blu-ray and no rating or watches.
 """
 import csv
@@ -16,7 +16,7 @@ from conftest import seed_title
 
 API_KEY = "test-write-key-0123456789"
 READ_KEY = "test-read-key-9876543210"
-NOTE = "girls loved it"
+NOTE = "kids loved it"
 BOM = b"\xef\xbb\xbf"
 HEADER = ["title", "year", "tmdb_id", "imdb_id", "certification", "runtime", "kind", "format", "service",
           "location_path", "user_rating", "watch_count", "last_watched", "added_on"]

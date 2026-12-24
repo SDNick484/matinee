@@ -154,8 +154,8 @@ def test_api_results_have_poster_and_cert(client):
 
 
 # --- audience, unseen_by, attendance (people and attendance, editors only) ---------------------------------
-# Scenario: The Dark Knight (155) was watched by Nick and Lauren only; Toy Story 3 (10193) by Alice (recorded);
-# Inside Out (150540) was never watched. The family is Nick, Lauren (adults), Midge, Alice, Paige (kids).
+# Scenario: The Dark Knight (155) was watched by Nick and Sam only; Toy Story 3 (10193) by Alex (recorded);
+# Inside Out (150540) was never watched. The family is Nick, Sam (adults), Jordan, Alex, Riley (kids).
 from conftest import seed_people, seed_title  # noqa: E402
 
 SIGN_IN = "Sign in to pick for specific people."
@@ -172,7 +172,7 @@ def family(client):
     tk = seed_title(con, 155)
     ts3 = seed_title(con, 10193)
     io = seed_title(con, 150540)
-    for tid, who in ((tk, ("Nick", "Lauren")), (ts3, ("Alice",))):
+    for tid, who in ((tk, ("Nick", "Sam")), (ts3, ("Alex",))):
         wid = con.execute("INSERT INTO watches (title_id, watched_date) VALUES (?, date('now', '-30 days'))",
                           (tid,)).lastrowid
         for name in who:
@@ -223,21 +223,21 @@ def test_unknown_person_400_lists_people(client, family):
     for path in ("/admin/api/titles?unseen_by=Bob", "/admin/api/recommendations?audience=Bob"):
         res = client.get(path)
         assert res.status_code == 400
-        assert res.get_json() == {"error": "Unknown person: Bob. People: Nick, Lauren, Midge, Alice, Paige."}
+        assert res.get_json() == {"error": "Unknown person: Bob. People: Nick, Sam, Jordan, Alex, Riley."}
 
 
 def test_titles_unseen_by(client, family):
-    res = client.get("/admin/api/titles?unseen_by=Alice,Paige")
+    res = client.get("/admin/api/titles?unseen_by=Alex,Riley")
     assert res.status_code == 200
     assert sorted(_names(res)) == ["Inside Out", "The Dark Knight"]
     assert res.get_json()["count"] == 2
     assert sorted(_names(client.get("/admin/api/titles?unseen_by=kids"))) == ["Inside Out", "The Dark Knight"]
     assert _names(client.get("/admin/api/titles?unseen_by=everyone")) == ["Inside Out"]
     # id tokens work too, and the filter composes with the other grid filters
-    assert _names(client.get(f"/admin/api/titles?unseen_by={family['people']['Alice']}&q=dark")) == ["The Dark Knight"]
-    assert _names(client.get("/admin/api/titles?unseen_by=Alice&watched=unwatched")) == ["Inside Out"]
-    assert _names(client.get("/admin/api/titles?unseen_by=Alice&genre=Crime")) == ["The Dark Knight"]
-    assert _names(client.get("/admin/api/titles?unseen_by=Alice&sort=title")) == ["The Dark Knight", "Inside Out"]  # sorted as "Dark Knight"
+    assert _names(client.get(f"/admin/api/titles?unseen_by={family['people']['Alex']}&q=dark")) == ["The Dark Knight"]
+    assert _names(client.get("/admin/api/titles?unseen_by=Alex&watched=unwatched")) == ["Inside Out"]
+    assert _names(client.get("/admin/api/titles?unseen_by=Alex&genre=Crime")) == ["The Dark Knight"]
+    assert _names(client.get("/admin/api/titles?unseen_by=Alex&sort=title")) == ["The Dark Knight", "Inside Out"]  # sorted as "Dark Knight"
 
 
 def test_titles_unseen_by_with_no_people_is_400(client):
@@ -255,8 +255,8 @@ def test_titles_attendance_unknown(client, family):
     con.commit()
     res = client.get("/admin/api/titles?attendance=unknown")
     assert res.status_code == 200 and _names(res) == ["Inside Out"]
-    assert _names(client.get("/admin/api/titles?attendance=unknown&unseen_by=Alice")) == ["Inside Out"]
-    assert _names(client.get("/admin/api/titles?attendance=unknown&unseen_by=Alice&q=dark")) == []
+    assert _names(client.get("/admin/api/titles?attendance=unknown&unseen_by=Alex")) == ["Inside Out"]
+    assert _names(client.get("/admin/api/titles?attendance=unknown&unseen_by=Alex&q=dark")) == []
 
 
 def test_titles_attendance_unknown_empty_without_people(client):
@@ -297,7 +297,7 @@ def test_grid_sql_unchanged_without_the_new_params(client, family, monkeypatch):
         assert "seen" not in sql and "watch_people" not in sql, sql
         assert sql.lstrip().startswith(app_mod.CARD_SELECT[:40])
     seen.clear()
-    client.get("/admin/api/titles?unseen_by=Alice")
+    client.get("/admin/api/titles?unseen_by=Alex")
     assert any(s.lstrip().startswith("WITH seen(") for s in seen)
 
 

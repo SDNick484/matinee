@@ -55,10 +55,10 @@ def seed_title(con, tmdb_id, *, copies=("Blu-ray",), digital=(), watched=(), rat
 
 
 def seed_people(con):
-    """Insert Nick, Lauren (adults) and Midge, Alice, Paige (kids) with colors green, blue, red, pink, purple and
+    """Insert Nick, Sam (adults) and Jordan, Alex, Riley (kids) with colors green, blue, red, pink, purple and
     sort_order 0-4; returns {name: id}."""
-    rows = [("Nick", "adult", "green"), ("Lauren", "adult", "blue"), ("Midge", "kid", "red"),
-            ("Alice", "kid", "pink"), ("Paige", "kid", "purple")]
+    rows = [("Nick", "adult", "green"), ("Sam", "adult", "blue"), ("Jordan", "kid", "red"),
+            ("Alex", "kid", "pink"), ("Riley", "kid", "purple")]
     ids = {}
     for order, (name, kind, color) in enumerate(rows):
         ids[name] = con.execute("INSERT INTO people (name, kind, color, sort_order) VALUES (?, ?, ?, ?)",

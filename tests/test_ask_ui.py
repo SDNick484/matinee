@@ -88,11 +88,11 @@ def test_ask_view_at_phone_widths(server, browser):
 
     page.goto(f"{server}/admin#/ask")
     page.wait_for_selector("#btn-header-ask[aria-current='page']", state="attached")
-    page.fill("#ask-q", "something for the girls tonight")
+    page.fill("#ask-q", "something for the kids tonight")
     page.press("#ask-q", "Enter")
     page.wait_for_selector(".ask-a")
 
-    assert asked == [{"thread": [{"q": "something for the girls tonight"}]}]
+    assert asked == [{"thread": [{"q": "something for the kids tonight"}]}]
     assert page.inner_text(".ask-a").strip() == "Two <b>ideas</b>."
     assert page.locator(".ask-a b").count() == 0
     row = page.locator('.title-row[href="#/t/1"]')

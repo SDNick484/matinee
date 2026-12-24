@@ -177,7 +177,7 @@ TOOLS = [
            "format": {"type": "string", "description": "e.g. Blu-ray, 4K UHD, DVD."},
            "watched": {"type": "string", "enum": ["watched", "unwatched"]},
            "min_rating": _NUM, "limit": _LIMIT,
-           "unseen_by": {"type": "string", "description": 'everyone, adults, kids, or names such as "Alice,Paige". Only films none of them has seen.'}})),
+           "unseen_by": {"type": "string", "description": 'everyone, adults, kids, or names such as "Alex,Riley". Only films none of them has seen.'}})),
     ("get_movie", "get_movie",
      "Full details for one movie by its id, including copies and shelf locations. `watches` lists every time it was "
      "watched: date, `attendees` (who was there) and `notes`; `seen_by` and `not_seen_by` are names.",
@@ -195,7 +195,7 @@ TOOLS = [
            "genre": _STR, "medium": _MEDIUM, "max_runtime": {"type": "integer", "description": "Minutes."},
            "min_rating": _NUM, "max_cert": {"type": "string", "enum": ["G", "PG", "PG-13", "R", "NC-17"]},
            "limit": _LIMIT, "random": {"type": "boolean"},
-           "audience": {"type": "string", "description": 'everyone, adults, kids, or names such as "Alice,Paige". Only films nobody in the audience has seen count as unwatched.'},
+           "audience": {"type": "string", "description": 'everyone, adults, kids, or names such as "Alex,Riley". Only films nobody in the audience has seen count as unwatched.'},
            "list": {"type": "string", "description": "A list name such as Watch Soon or Christmas."},
            "in_season": {"type": "boolean", "description": "Only titles on lists in season today."}})),
     ("watch_calendar", "watch_calendar",
@@ -216,7 +216,7 @@ SHOW_RESULTS = {
         "title_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 12}}}}
 
 SYSTEM = """Matinee is the family's own collection of physical discs and digital copies. Answer from the tools only.
-- "The girls", "the kids": audience="kids"; add max_cert="PG-13" unless a rating is named. "Us two":
+- Any word for the children, such as "the kids": audience="kids"; add max_cert="PG-13" unless a rating is named. "Us two":
   audience="adults". A named person: audience is their name.
   If a tool answers that no people are set up, repeat the call without audience.
   Unrated films are left out whenever max_cert is set; say so if it matters.

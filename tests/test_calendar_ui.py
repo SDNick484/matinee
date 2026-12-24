@@ -47,7 +47,7 @@ def seeded(server, monkeypatch):
                                         ("Elf", "2026-11-14", None, "2026-11-14 21:00:00"),
                                         ("Elf", "2026-11-28", None, "2026-11-28 20:00:00"),
                                         ("Jaws", "2025-11-19", "1_2_years", "2026-11-01 20:00:00")):
-        con.execute("INSERT INTO watches (title_id, watched_date, date_bucket, notes, created_at) VALUES (?, ?, ?, 'girls loved it', ?)",
+        con.execute("INSERT INTO watches (title_id, watched_date, date_bucket, notes, created_at) VALUES (?, ?, ?, 'kids loved it', ?)",
                     (ids[title], day, bucket, created))
     con.commit()
     con.close()

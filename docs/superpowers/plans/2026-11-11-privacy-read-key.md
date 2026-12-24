@@ -6,7 +6,7 @@ stop and ask).
 `SDNick484 <SDNick484@users.noreply.github.com>`. `python -m pytest -q` green after every task.
 
 Scenario used throughout: *The Dark Knight* (fixture 155), rating 9.5, one watch on 2026-11-07, note
-"girls loved it".
+"kids loved it".
 
 ### Task 1 — Watch notes editor-only on `/api`
 

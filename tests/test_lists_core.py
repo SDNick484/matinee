@@ -196,7 +196,7 @@ def test_editor_members_carry_seen_by_names_once_people_exist(con):
     lists.set_membership(con, soon, elf, True)
     assert "seen_by" not in lists.list_members(con, soon, private=True)[0]   # nobody set up
     seed_people(con)
-    assert lists.list_members(con, soon, private=True)[0]["seen_by"] == ["Nick", "Lauren", "Midge", "Alice", "Paige"]
+    assert lists.list_members(con, soon, private=True)[0]["seen_by"] == ["Nick", "Sam", "Jordan", "Alex", "Riley"]
 
 
 def test_an_old_database_has_no_lists(tmp_path):

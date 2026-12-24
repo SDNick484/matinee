@@ -22,7 +22,7 @@ another search implementation.
 Example questions:
 
 - "where's the Paddington 2 Blu-ray?"
-- "something under 100 minutes the girls haven't seen, on disc"
+- "something under 100 minutes the kids haven't seen, on disc"
 - "what's next in the series we're watching?"
 - "which of our 4K discs have we never rated?"
 
@@ -216,7 +216,7 @@ for rnd in 1..5:
 Checks run in the order of §4. Request:
 
 ```json
-{"thread": [{"q": "something under 100 minutes the girls haven't seen, on disc"},
+{"thread": [{"q": "something under 100 minutes the kids haven't seen, on disc"},
             {"a": "Three short ones you haven't watched yet."},
             {"q": "only PG"}]}
 ```
@@ -369,7 +369,7 @@ the model's sentence had named the wrong shelf.
 ### Scenario: kids' night follow-up
 
 Given *Toy Story 3* (G, watched), *Inside Out* (PG, unwatched, disc) and *Harry Potter and the Philosopher's
-Stone* (PG, unwatched, digital only), when an editor asks "something the girls haven't seen" and then
+Stone* (PG, unwatched, digital only), when an editor asks "something the kids haven't seen" and then
 "only on disc", the second request carries the 3-entry thread. The model calls
 `get_recommendations(mode="never_watched", max_cert="PG-13", medium="physical")`, and the answer lists
 *Inside Out* only, with `turns_left: 3`.

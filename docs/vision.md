@@ -22,7 +22,7 @@ A Title with no Copies stays in the database but is hidden from the public grid.
 
 ## People
 
-Editors can list the people in the household (Nick, Lauren, Midge, Alice, Paige), each an adult or a kid with a color. Every watch then records who was in the room, so "have *we* seen it?" becomes "has *Alice* seen it?". Movie Night, the MCP tools and Ask can pick for an audience (`everyone`, `adults`, `kids`, or names), and the grid can show what a group has not seen. Watches logged before people existed are treated as seen by everyone, or by adults only when they are over ten years old, until an editor fixes them. The feature stays dormant until the first person is added.
+Editors can list the people in the household (Nick, Sam, Jordan, Alex, Riley), each an adult or a kid with a color. Every watch then records who was in the room, so "have *we* seen it?" becomes "has *Alex* seen it?". Movie Night, the MCP tools and Ask can pick for an audience (`everyone`, `adults`, `kids`, or names), and the grid can show what a group has not seen. Watches logged before people existed are treated as seen by everyone, or by adults only when they are over ten years old, until an editor fixes them. The feature stays dormant until the first person is added.
 
 ## Lists
 

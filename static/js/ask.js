@@ -61,7 +61,7 @@ import { getChipIcon, icon } from "./icons.js";
          </div>`
       : "";
     const empty = !st.thread.length && !busy
-      ? `<div class="ask-hint">Ask about the collection: “where's The Dark Knight 4K?”, “something under 100 minutes the girls haven't seen, on disc”.</div>`
+      ? `<div class="ask-hint">Ask about the collection: “where's The Dark Knight 4K?”, “something under 100 minutes the kids haven't seen, on disc”.</div>`
       : "";
     return empty + turns + busy + err;
   }

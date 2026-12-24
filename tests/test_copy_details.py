@@ -55,7 +55,7 @@ def old_database(path, version):
         con.execute("INSERT INTO user_ratings (title_id, rating) VALUES (1, 9.5)")
         con.execute("INSERT INTO watches (id, title_id, watched_date) VALUES (1, 1, '2026-11-07')")
     if version >= 3:
-        con.execute("INSERT INTO watches (id, title_id, watched_date, notes) VALUES (2, 1, NULL, 'girls loved it')")
+        con.execute("INSERT INTO watches (id, title_id, watched_date, notes) VALUES (2, 1, NULL, 'kids loved it')")
     if version >= 4:
         con.execute("INSERT INTO locations (id, name) VALUES (1, 'Family Room')")
         con.execute("UPDATE copies SET location_id=1 WHERE id=1")
@@ -66,7 +66,7 @@ def old_database(path, version):
         con.execute("INSERT INTO ask_log (ts, editor, rounds, status) VALUES (1.0, 'lan', 2, 'ok')")
     if version >= 9:
         con.execute("INSERT INTO people (id, name, kind, color, sort_order) VALUES "
-                    "(1, 'Nick', 'adult', 'green', 0), (2, 'Midge', 'kid', 'red', 1)")
+                    "(1, 'Nick', 'adult', 'green', 0), (2, 'Jordan', 'kid', 'red', 1)")
         con.execute("INSERT INTO watch_people (watch_id, person_id) VALUES (1, 1), (1, 2)")
     con.commit()
     return con

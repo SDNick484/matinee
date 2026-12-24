@@ -198,7 +198,7 @@ still allowed. So a missed `esc()` on TMDB or user text can no longer run script
    - The public path `/` and `/api/*` remain accessible without signing in.
 
 **What the public sees.** With `PUBLIC_VIEW=1`, `/` and `/api` show titles, copies, shelves, the family's ratings,
-and when each title was watched and how often. Watch notes ("girls loved it") are editor-only: they appear at
+and when each title was watched and how often. Watch notes ("kids loved it") are editor-only: they appear at
 `/admin` and `/admin/api`, never on `/api`. A copy's `edition` is public; its `added_by`, `code_status`, `purchased_on`, `price_cents`, `youtube_id` and `fandango_id` are editor-only as well, and so is the `code=unredeemed` grid filter (a public request that names it gets a 400). `PUBLIC_VIEW=0` hides
 everything behind `/admin`.
 
@@ -347,7 +347,7 @@ The gear at the end of the editor's top bar opens **Settings** (`#/settings`), o
 
 ## People and who watched
 
-Editors can keep a short list of people (for example Nick, Lauren, Midge, Alice and Paige) under **People** in **Settings** (the gear at the end of the editor header). Each person is an adult or a kid, has one of five colors (green, blue, red, pink, purple), and at most 8 can be active at once. Every watch then records who was there: logging a watch defaults to everyone, except a watch more than ten years ago (the "10+ Years" bucket, or a date that far back) and a movie rated R, PG-13 or NC-17 (the title's certification, with your override if you set one), which default to the adults (switch any kids back on before tapping **Watched Today**, **Log Date** or **Log 10+ Years**; with no active adult the default stays everyone). Through Claude (`log_watch`) PG-13 counts as everyone, so a kids' night pick is logged for the kids too; R and NC-17 still default to the adults. Naming the attendees always wins. The title view shows a colored dot per attendee. Nothing changes until the first person is added.
+Editors can keep a short list of people (for example Nick, Sam, Jordan, Alex and Riley) under **People** in **Settings** (the gear at the end of the editor header). Each person is an adult or a kid, has one of five colors (green, blue, red, pink, purple), and at most 8 can be active at once. Every watch then records who was there: logging a watch defaults to everyone, except a watch more than ten years ago (the "10+ Years" bucket, or a date that far back) and a movie rated R, PG-13 or NC-17 (the title's certification, with your override if you set one), which default to the adults (switch any kids back on before tapping **Watched Today**, **Log Date** or **Log 10+ Years**; with no active adult the default stays everyone). Through Claude (`log_watch`) PG-13 counts as everyone, so a kids' night pick is logged for the kids too; R and NC-17 still default to the adults. Naming the attendees always wins. The title view shows a colored dot per attendee. Nothing changes until the first person is added.
 
 **Editor-only.** People and attendance are never public. The public `/api` has no people route, shows watch dates only, and answers 400 `Sign in to pick for specific people.` to any request carrying `audience`, `unseen_by` or `attendance`. The read key may read them, as it can already read watch notes.
 
@@ -360,7 +360,7 @@ Editors can keep a short list of people (for example Nick, Lauren, Midge, Alice 
 | `everyone` | All active people |
 | `adults` | Active adults |
 | `kids` | Active kids |
-| `Alice,Paige` or `4,5` | The named people or ids, case-insensitive; these may include inactive people |
+| `Alex,Riley` or `4,5` | The named people or ids, case-insensitive; these may include inactive people |
 
 A title counts as unwatched for an audience only if nobody in it has seen it, so Movie Night with Kids and Never Watched offers films none of the kids has seen. The grid has a matching "Unseen by" filter. A person's name cannot be `everyone`, `adults` or `kids`, contain a comma, or be all digits. See [docs/mcp-setup.md](docs/mcp-setup.md) for the MCP side.
 

@@ -7,8 +7,8 @@ server the test starts on a local port (it records every post and can be told to
 page never reaches a real webhook, and the setting is only ever the stub's address. The YouTube ids are made up.
 
 Scenario: Brooklyn on YouTube only; Heat on a 4K UHD disc on Family Room > Media Cabinet > Shelf 2 and on YouTube
-(two ways); Elf with a digital copy and no YouTube id (no way to play). The household is Nick, Lauren, Midge, Alice
-and Paige.
+(two ways); Elf with a digital copy and no YouTube id (no way to play). The household is Nick, Sam, Jordan, Alex
+and Riley.
 """
 import glob
 import json
@@ -428,7 +428,7 @@ def test_detail_buttons(server, browser, stub):
     expect(page.locator(".play-note")).to_contain_text(SHELF_LINE)
     page.wait_for_selector(".watch-row")                       # redrawn from the answer: the watch shows
     assert stub.posts == [{"event": "matinee_play", "mode": "disc", "source": "AV Receiver", "title": "Heat"}]
-    assert [rows[1] for rows in _watch_rows(ids["heat"])] == [[ids["people"]["Nick"], ids["people"]["Lauren"]]]
+    assert [rows[1] for rows in _watch_rows(ids["heat"])] == [[ids["people"]["Nick"], ids["people"]["Sam"]]]
     _no_hscroll(page, 412)
     assert errors == []
 
@@ -509,8 +509,8 @@ def test_movie_night_buttons(server, browser, stub):
     assert [r[1] for r in _watch_rows(ids["brooklyn"])] == [sorted(ids["people"].values())]
     _settle(page)
 
-    adults = sorted(ids["people"][n] for n in ("Nick", "Lauren"))
-    kids = sorted(ids["people"][n] for n in ("Midge", "Alice", "Paige"))
+    adults = sorted(ids["people"][n] for n in ("Nick", "Sam"))
+    kids = sorted(ids["people"][n] for n in ("Jordan", "Alex", "Riley"))
     for n, (audience, want) in enumerate((("adults", adults), ("kids", kids)), start=2):
         _clear_watches(ids["brooklyn"])                         # Brooklyn is unseen by the new audience again
         _pick_after(page, lambda: page.click(f'.movie-night-audience-option[data-audience="{audience}"]'), audience)
