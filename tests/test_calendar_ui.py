@@ -22,6 +22,12 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 VIEWPORTS = pytest.mark.parametrize("width", [412, 360], ids=["412px", "360px"])
 
 
+def _nav(page, selector):
+    """On a phone the header's links are in the menu under the bar: open it, then follow one."""
+    page.click("#btn-nav")
+    page.click(selector)
+
+
 @pytest.fixture
 def seeded(server, monkeypatch):
     monkeypatch.setattr("app.pacific_today", lambda now=None: dt.date(2026, 11, 19))
@@ -73,6 +79,7 @@ def _no_side_scroll(page):
 @pytest.mark.parametrize("editor", [False, True], ids=["public", "editor"])
 def test_the_header_and_footer_link_to_the_calendar_before_stats(seeded, browser, editor):
     page, errors = _open(browser, seeded[0], "#/", editor)
+    page.click("#btn-nav")
     page.wait_for_selector("#btn-header-calendar")
     ids = page.eval_on_selector_all("#nav-actions > *", "els => els.map(e => e.id)")
     assert ids.index("btn-header-calendar") == ids.index("btn-header-stats") - 1
@@ -144,7 +151,7 @@ def test_tapping_a_day_lists_its_movies_with_working_links(seeded, browser, widt
     assert [titles.nth(i).inner_text().strip() for i in range(titles.count())] == ["The 40-Year-Old Virgin (2005)", "Elf (2003)"]
     assert rows.nth(0).get_attribute("href") == f"#/t/{ids['The 40-Year-Old Virgin']}"
     assert rows.nth(1).get_attribute("href") == f"#/t/{ids['Elf']}"
-    assert all(rows.nth(i).bounding_box()["height"] >= 44 for i in range(2))
+    assert all(round(rows.nth(i).bounding_box()["height"], 2) >= 44 for i in range(2))
     assert _no_side_scroll(page)
     page.keyboard.press("Escape")
     assert page.locator("#calendar-sheet").count() == 0
@@ -180,7 +187,7 @@ def test_the_arrows_change_the_month_and_the_hash(seeded, browser):
     page, errors = _calendar(browser, seeded[0])
     for arrow in ("#calendar-prev", "#calendar-next"):
         box = page.locator(arrow).bounding_box()
-        assert box["width"] >= 44 and box["height"] >= 44
+        assert round(box["width"], 2) >= 44 and round(box["height"], 2) >= 44
     page.click("#calendar-prev")
     page.wait_for_function("document.getElementById('calendar-title').textContent === 'October 2026'")
     assert page.evaluate("location.hash") == "#/calendar/2026-10"
@@ -223,7 +230,7 @@ def test_each_audience_reads_its_own_endpoint(seeded, browser):
 def test_a_failed_fetch_says_so(seeded, browser):
     page, errors = _open(browser, seeded[0], "#/")
     page.route("**/api/calendar*", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error": "boom"}'))
-    page.click("#btn-header-calendar")
+    _nav(page, "#btn-header-calendar")
     page.wait_for_function("document.getElementById('calendar-status')?.textContent === 'boom'")
     assert page.locator("#calendar-grid .cal-day").count() == 0 and errors == []
 

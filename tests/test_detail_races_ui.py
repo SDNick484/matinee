@@ -106,8 +106,9 @@ def test_refresh_then_back_leaves_the_grid(server, browser, titles):
     refreshes = []
     hold(page, "**/admin/api/titles/*/refresh", refreshes)
     page.goto(f"{server}/admin#/")
-    page.click(".movie-card >> text=The Dark Knight")
+    page.click(".card-title >> text=The Dark Knight")
     page.wait_for_selector(".detail-view .hero-title")
+    page.click("#btn-more")
     page.click("#btn-refresh-tmdb")
     wait_held(page, refreshes)
     page.click("#btn-back")

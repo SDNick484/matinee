@@ -1,5 +1,5 @@
 // Matinee — hash router, header, /admin/api/me and handleRoute.
-import { api, isAdmin, state } from "./core.js";
+import { api, closeFilterPopovers, isAdmin, state } from "./core.js";
 import { icon } from "./icons.js";
 import { hashWithoutEditorFilters, renderGrid } from "./grid.js";
 import { renderDetail } from "./detail.js";
@@ -13,6 +13,7 @@ import { openMovieNightModal } from "./movie-night.js";
 import { loadPeople } from "./people.js";
 import { renderWanted } from "./wishlist.js";
 import { renderSettings } from "./settings.js";
+import { ensurePlaces, isSplit, setNavOpen, showPanes, splitQuery } from "./shell.js";
 
   // ================================================================= Router
   function parseHash(hashStr) {
@@ -69,57 +70,54 @@ import { renderSettings } from "./settings.js";
     brand.href = "#/";
     brand.innerHTML = `<span>Matinee</span>${isAdmin ? '<span class="badge-admin">Admin</span>' : ""}`;
 
-    if (isAdmin) {
-      nav.innerHTML = `
-        ${state.me && state.me.ask ? `<a href="#/ask" class="btn btn-sm btn-ghost" id="btn-header-ask" title="Ask about the collection">
-          ${icon("chat")} Ask
-        </a>` : ""}
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-header-movie-night" title="Movie Night Picker">
+    // Under 1100 px this is the menu behind the top bar's button; from there up it is the rail beside the page.
+    const night = `
+        <button type="button" class="btn btn-ghost nav-night" id="btn-header-movie-night" title="Movie Night Picker">
           ${icon("dice")} Movie Night
         </button>
-        <a href="#/wanted" class="btn btn-sm btn-ghost" id="btn-header-wanted" title="Movies we want to buy">
-          Wanted
+        <div class="places" id="places"></div>
+        <a href="#/" class="nav-row nav-first" id="btn-header-collection">
+          ${icon("rows")} Collection
+        </a>`;
+    if (isAdmin) {
+      nav.innerHTML = `${night}
+        ${state.me && state.me.ask ? `<a href="#/ask" class="nav-row" id="btn-header-ask" title="Ask about the collection">
+          ${icon("chat")} Ask
+        </a>` : ""}
+        <a href="#/wanted" class="nav-row" id="btn-header-wanted" title="Movies we want to buy">
+          ${icon("tag")} Wanted
         </a>
-        <a href="#/calendar" class="btn btn-sm btn-ghost" id="btn-header-calendar">
+        <a href="#/calendar" class="nav-row" id="btn-header-calendar">
           ${icon("calendar")} Calendar
         </a>
-        <a href="#/stats" class="btn btn-sm btn-ghost" id="btn-header-stats">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-          Stats
+        <a href="#/stats" class="nav-row" id="btn-header-stats">
+          ${icon("bars")} Stats
         </a>
-        <a href="#/add" class="btn btn-sm" id="btn-header-add">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-          Add Movie
+        <a href="#/add" class="nav-row" id="btn-header-add">
+          ${icon("plus")} Add Movie
         </a>
-        <a href="#/settings" class="btn btn-sm btn-ghost btn-icon" id="btn-header-settings" aria-label="Settings" title="Settings">
-          ${icon("gear")}
+        <a href="#/settings" class="nav-row" id="btn-header-settings" aria-label="Settings">
+          ${icon("gear")} Settings
         </a>
       `;
     } else {
-      nav.innerHTML = `
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-header-movie-night" title="Movie Night Picker">
-          ${icon("dice")} Movie Night
-        </button>
-        <a href="#/calendar" class="btn btn-sm btn-ghost" id="btn-header-calendar">
+      nav.innerHTML = `${night}
+        <a href="#/calendar" class="nav-row" id="btn-header-calendar">
           ${icon("calendar")} Calendar
         </a>
-        <a href="#/stats" class="btn btn-sm btn-ghost" id="btn-header-stats">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-          Stats
+        <a href="#/stats" class="nav-row" id="btn-header-stats">
+          ${icon("bars")} Stats
         </a>
-        <a href="/admin${location.hash || ""}" class="btn btn-sm btn-ghost" id="btn-header-signin">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-          Sign In
+        <a href="/admin${location.hash || ""}" class="nav-row" id="btn-header-signin">
+          ${icon("signin")} Sign In
         </a>
       `;
     }
     document.getElementById("btn-header-movie-night")?.addEventListener("click", () => openMovieNightModal());
 
-    // Header admin bar is a swipeable row on phones; mark and reveal the current page's button.
-    const activeId = { "/ask": "btn-header-ask", "/wanted": "btn-header-wanted", "/calendar": "btn-header-calendar", "/stats": "btn-header-stats", "/add": "btn-header-add", "/settings": "btn-header-settings" }[state.route?.path];
-    const activeBtn = activeId ? document.getElementById(activeId) : null;
-    if (activeBtn) activeBtn.setAttribute("aria-current", "page");
-    bindScrollRow(nav, activeBtn);
+    const activeId = { "/": "btn-header-collection", "/ask": "btn-header-ask", "/wanted": "btn-header-wanted", "/calendar": "btn-header-calendar", "/stats": "btn-header-stats", "/add": "btn-header-add", "/settings": "btn-header-settings" }[state.route?.path];
+    if (activeId) document.getElementById(activeId)?.setAttribute("aria-current", "page");
+    ensurePlaces();
 
     updateFooterLinks();
   }
@@ -151,28 +149,9 @@ import { renderSettings } from "./settings.js";
     }
   }
 
-  // Horizontal scroll row: toggles .has-more / .has-less so CSS can fade the
-  // edge that hides more buttons. Binds listeners once per element.
-  function bindScrollRow(el, activeEl) {
-    if (!el) return;
-    const update = () => {
-      const max = el.scrollWidth - el.clientWidth;
-      el.classList.toggle("has-more", max > 4 && el.scrollLeft < max - 4);
-      el.classList.toggle("has-less", el.scrollLeft > 4);
-    };
-    if (!el.dataset.scrollRow) {
-      el.dataset.scrollRow = "1";
-      el.addEventListener("scroll", update, { passive: true });
-      window.addEventListener("resize", update);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(update);
-    }
-    if (activeEl && el.scrollWidth > el.clientWidth) {
-      activeEl.scrollIntoView({ inline: "center", block: "nearest" });
-    }
-    update();
-  }
-
   window.addEventListener("matinee:hashreplaced", updateFooterLinks);
+  document.getElementById("btn-dock-movie-night")?.insertAdjacentHTML("afterbegin", icon("dice"));
+  document.getElementById("btn-dock-movie-night")?.addEventListener("click", () => openMovieNightModal());
 
   function navigate(hash) {
     location.hash = hash;
@@ -202,62 +181,62 @@ import { renderSettings } from "./settings.js";
 
   async function handleRoute() {
     closeModal();
+    setNavOpen(false);
     stopBarcodeScanner();
     const prevRoute = state.route;
     state.route = parseHash(location.hash);
     state.routeSeq += 1;
     document.title = "Matinee";   // a title page sets its own once it has loaded
+    if (state.route.path !== "/" || prevRoute.path !== "/") closeFilterPopovers();   // a filter change keeps its menu
     const seq = state.routeSeq;
     await meReady;
     if (seq !== state.routeSeq) return;   // a newer hashchange already took over
     updateHeader();
 
     const view = document.getElementById("view");
-    if (!view) return;
+    const browse = document.getElementById("browse");
+    if (!view || !browse) return;
 
-    if (state.route.path === "/") {
+    const path = state.route.path;
+    if (prevRoute.path === "/" && path !== "/") {   // for the way back to this same list
+      state.grid.scrollY = window.scrollY;
+      state.grid.scrollFor = state.grid.lastHash;
+    }
+    showPanes(path);
+    ensurePlaces();
+
+    if (path === "/") {
       state.grid.lastHash = location.hash || "#/";
-      await renderGrid(view);
-    } else if (state.route.path === "/t/:id") {
-      // Save scroll position and active grid hash before leaving grid
-      if (prevRoute.path === "/") {
-        state.grid.scrollY = window.scrollY;
-        const qStr = prevRoute.query.toString();
-        state.grid.lastHash = qStr ? `#/?${qStr}` : "#/";
-      }
-      await renderDetail(view, state.route.params.id);
-    } else if (state.route.path === "/add") {
-      if (prevRoute.path === "/") {
-        state.grid.scrollY = window.scrollY;
-      }
+      state.grid.query = state.route.query;
+      await renderGrid(browse, { arriving: prevRoute.path !== "/" });
+    } else if (path === "/t/:id") {
+      if (isSplit()) renderGrid(browse, { beside: true });   // drawn on its own: neither pane waits for the other
+      await renderDetail(view, state.route.params.id, null, { arriving: true });
+    } else if (path === "/add") {
       await renderAdd(view);
-    } else if (state.route.path === "/stats") {
-      if (prevRoute.path === "/") {
-        state.grid.scrollY = window.scrollY;
-      }
+    } else if (path === "/stats") {
       await renderStats(view);
-    } else if (state.route.path === "/calendar") {
-      if (prevRoute.path === "/") {
-        state.grid.scrollY = window.scrollY;
-      }
+    } else if (path === "/calendar") {
       await renderCalendar(view, state.route.params.month);
-    } else if (state.route.path === "/about") {
-      if (prevRoute.path === "/") {
-        state.grid.scrollY = window.scrollY;
-      }
+    } else if (path === "/about") {
       renderAbout(view);
     } else if (state.route.path === "/ask" && isAdmin) {
-      if (prevRoute.path === "/") state.grid.scrollY = window.scrollY;
       renderAsk(view);
-    } else if (state.route.path === "/wanted") {
-      if (prevRoute.path === "/") state.grid.scrollY = window.scrollY;
+    } else if (path === "/wanted") {
       await renderWanted(view);
-    } else if (state.route.path === "/settings") {
-      if (prevRoute.path === "/") state.grid.scrollY = window.scrollY;
+    } else if (path === "/settings") {
       await renderSettings(view);
     } else {
       renderNotFound(view);
     }
   }
+
+  // Crossing the width where a title sits beside the list: bring the list in, or let the title have the page.
+  splitQuery.addEventListener("change", () => {
+    if (state.route.path !== "/t/:id") return;
+    showPanes(state.route.path);
+    ensurePlaces();
+    if (isSplit()) renderGrid(document.getElementById("browse"), { beside: true });
+  });
 
 export { handleRoute, navigate };

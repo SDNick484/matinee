@@ -31,6 +31,12 @@ PNG = bytes.fromhex(
     "a8a1a1370000000049454e44ae426082")
 
 
+def _nav(page, selector):
+    """On a phone the header's links are in the menu under the bar: open it, then follow one."""
+    page.click("#btn-nav")
+    page.click(selector)
+
+
 def _page(browser, width=412):
     page = browser.new_page(viewport={"width": width, "height": 915})
     errors = []
@@ -167,9 +173,9 @@ def test_movie_night_modal_and_batch_review_and_cover_preview(server, browser, d
     page, errors = _page(browser)
     page.goto(f"{server}/admin")
     page.wait_for_selector(".movie-card")
-    _open_by_click(page, "#btn-header-movie-night")
+    _open_by_click(page, "#btn-dock-movie-night")
     page.locator(".movie-night-dialog").wait_for()
-    _holds_and_gives_back(page, ".movie-night-dialog", "#btn-header-movie-night")
+    _holds_and_gives_back(page, ".movie-night-dialog", "#btn-dock-movie-night")
 
     page.route("**/admin/api/upc/*", lambda r: r.fulfill(content_type="application/json", body=json.dumps({"results": []})))
     page.goto(f"{server}/admin#/add")
@@ -187,11 +193,11 @@ def test_movie_night_modal_and_batch_review_and_cover_preview(server, browser, d
     assert page.locator(".modal-overlay").count() == 0
 
     page.goto(f"{server}/admin#/t/{dark_knight}")
-    page.wait_for_selector("#btn-change-cover")
-    page.focus("#btn-change-cover")
+    page.click("#btn-more")
+    page.click("#btn-change-cover")                                    # the menu closes; More keeps the focus
     page.set_input_files("#input-cover", files=[{"name": "cover.png", "mimeType": "image/png", "buffer": PNG}])
     page.locator(".cover-preview-dialog").wait_for()
-    _holds_and_gives_back(page, ".cover-preview-dialog", "#btn-change-cover")
+    _holds_and_gives_back(page, ".cover-preview-dialog", "#btn-more")
     assert errors == []
 
 
@@ -247,7 +253,7 @@ def test_play_sheet_over_movie_night_closes_alone(server, browser, monkeypatch):
     _holds_and_gives_back(page, ".play-sheet", f'.movie-card[data-id="{heat["id"]}"] [data-play-title]')
 
     # over Movie Night, Escape closes the sheet and leaves Movie Night open, with focus back inside it
-    page.click("#btn-header-movie-night")
+    _nav(page, "#btn-header-movie-night")
     page.click('.movie-night-tab[data-mode="never_watched"]')
     page.wait_for_selector(".movie-night-card")
     page.evaluate("""() => {

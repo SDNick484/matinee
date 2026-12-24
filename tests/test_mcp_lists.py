@@ -116,7 +116,7 @@ def test_set_list_membership_round_trip(env):
 def test_log_watch_through_mcp_clears_watch_soon(env):
     client = rest()
     paddington = env["ids"]["Paddington 2"]
-    out = client.log_watch(paddington, watched_date=dt.date.today().isoformat())
+    out = client.log_watch(paddington, watched_date=DEC_5.isoformat())
     assert out["removed_from"] == ["Watch Soon"]
     assert client.log_watch(env["ids"]["Spirited Away"], date_bucket="over_10_years")["removed_from"] == []
     assert [t["title"] for t in client.get_list("Watch Soon")["titles"]] == ["Spirited Away"]

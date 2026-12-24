@@ -29,7 +29,7 @@ import { state } from "./core.js";
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
             Back to collection
           </a>
-          <h1 style="font-size:var(--fs-xl);font-weight:800;margin-top:var(--s2)">About Matinee</h1>
+          <h1 style="font-size:var(--fs-xl);font-weight:500;margin-top:var(--s2)">About Matinee</h1>
           <p style="color:var(--ink-2);margin-top:var(--s2);line-height:1.6">
             Matinee is a self-hosted family movie tracker that brings together our physical discs (4K UHD, Blu-ray, DVD, VHS) and digital libraries (Movies Anywhere, Apple TV, Amazon, and more) into a single unified catalog.
           </p>

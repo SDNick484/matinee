@@ -263,7 +263,7 @@ import { openModal } from "./modal.js";
     if (seq !== state.routeSeq) return;
     container.innerHTML = `
       <div class="wanted-view">
-        <h1 style="font-size:var(--fs-xl);font-weight:800;margin:var(--s2) 0 var(--s1)">Wanted</h1>
+        <h1 style="font-size:var(--fs-xl);font-weight:500;margin:var(--s2) 0 var(--s1)">Wanted</h1>
         <p style="color:var(--ink-2);font-size:var(--fs-sm);margin:0">Movies to buy. Adding a copy in the format wanted takes it off the list.</p>
         ${prices.configured && prices.checked_at ? `<p class="prices-note">Prices from eBay, checked ${esc(checkedLabel(prices.checked_at))}.</p>` : ""}
         ${wants.length === 0

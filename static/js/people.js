@@ -42,7 +42,7 @@ import { icon } from "./icons.js";
     // An inactive person stays visible while they are one of the selected (a past watch they were at).
     const buttons = (state.people || [])
       .filter((p) => p.active || on.has(p.id))
-      .map((p) => `<button type="button" class="person-toggle person-${esc(p.color)}" data-person-id="${p.id}" aria-pressed="${on.has(p.id) ? "true" : "false"}" aria-label="${esc(p.name)}" title="${esc(p.name)}">${personInitial(p)}</button>`)
+      .map((p) => `<button type="button" class="person-toggle person-${esc(p.color)}" data-person-id="${p.id}" aria-pressed="${on.has(p.id) ? "true" : "false"}" aria-label="${esc(p.name)}"><span class="person-dot" aria-hidden="true">${personInitial(p)}</span>${esc(p.name)}</button>`)
       .join("");
     return `<div class="person-toggles" role="group" aria-label="${esc(groupLabel || "People")}">${buttons}</div>`;
   }
@@ -96,7 +96,7 @@ import { icon } from "./icons.js";
           ${people.length ? people.map((p, i) => personRowHTML(p, i, people.length)).join("") : `<div style="text-align:center;padding:var(--s4);color:var(--ink-3);font-size:var(--fs-sm)">No people yet. Add one below.</div>`}
         </div>
         <form id="add-person-form" class="people-add">
-          <div style="font-weight:600;font-size:var(--fs-sm)">Add person</div>
+          <div style="font-weight:500;font-size:var(--fs-sm)">Add person</div>
           <div class="people-add-grid">
             <input type="text" id="person-add-name" class="form-input" placeholder="First name" maxlength="40" required autocapitalize="words" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="New person's name">
             <select id="person-add-kind" class="form-select" aria-label="Adult or kid">

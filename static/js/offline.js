@@ -5,7 +5,7 @@
 import { isAdmin } from "./core.js";
 
   const OFFLINE_CONTROLS = "button, input, select, textarea";
-  const OFFLINE_ROOTS = ["view", "modal-root"];
+  const OFFLINE_ROOTS = ["browse", "view", "dock", "modal-root"];
   let observer = null;
 
   function offlineLine(text) {

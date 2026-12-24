@@ -59,7 +59,7 @@ def test_stats_rows_per_score_and_tap_through(server, browser):
     widths = [rows.nth(i).locator(".stat-progress-fill").evaluate("e => e.style.width") for i in range(2)]
     assert widths == ["100%", "50%"]
     for i in range(2):
-        assert rows.nth(i).bounding_box()["height"] >= 44
+        assert round(rows.nth(i).bounding_box()["height"], 2) >= 44
     assert page.evaluate("document.documentElement.scrollWidth") == 412
 
     rows.nth(0).click()

@@ -137,7 +137,9 @@ def test_paste_saves_and_shows_full_address(server, browser, dark_knight):
     page.fill("#edit-youtube", f"  https://youtu.be/{ID}?si=abc  ")
     save_edit(page)
     assert stored(cid) == ID
-    assert page.locator(f'.copy-row[data-copy-id="{cid}"]').inner_text().count("YouTube link") == 1
+    row = page.locator(f'.copy-row[data-copy-id="{cid}"]')
+    expect(row).to_contain_text("YouTube link")                      # the form closes, then the page is read again
+    assert row.inner_text().count("YouTube link") == 1
     edit(page, cid)
     assert page.locator("#edit-youtube").input_value() == FULL
     assert errors == []
@@ -289,6 +291,8 @@ def test_two_fields_fandango_first_for_digital_only(server, browser, dark_knight
     expect(fandango).to_be_visible()
     expect(youtube).to_be_visible()
     assert fandango.get_attribute("placeholder") == "Paste the film's Fandango at Home address"
+    page.locator("#modal-root [role=dialog]").evaluate(
+        "d => Promise.all(d.getAnimations().map(a => a.finished))")          # the sheet slides up on a phone
     assert fandango.bounding_box()["y"] < youtube.bounding_box()["y"]        # Fandango at Home first
     page.click("#btn-modal-cancel")
     edit(page, copy_id(dark_knight, "physical"))

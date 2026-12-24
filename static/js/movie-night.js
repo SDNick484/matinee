@@ -96,8 +96,8 @@ import { playBarHtml, wirePlay } from "./play.js";
               <div class="movie-night-loading">Picking a movie…</div>
             </div>
             <div class="modal-actions movie-night-actions">
-              <button type="button" class="btn btn-secondary" id="btn-movie-night-roll">${icon("dice")} Roll Again</button>
-              <button type="button" class="btn btn-primary" id="btn-movie-night-view" disabled>Open Movie</button>
+              <button type="button" class="btn btn-ghost" id="btn-movie-night-roll">${icon("dice")} Roll Again</button>
+              <button type="button" class="btn" id="btn-movie-night-view" disabled>Open Movie</button>
               <button type="button" class="btn btn-ghost" id="btn-movie-night-cancel" data-modal-close>Close</button>
             </div>
         `,
@@ -244,7 +244,7 @@ import { playBarHtml, wirePlay } from "./play.js";
           content.innerHTML = `
             <div class="movie-night-empty movie-night-animated">
               <div style="font-size:2rem;margin-bottom:8px;color:var(--amber)">${icon("popcorn")}</div>
-              <p style="font-weight:600;color:var(--ink);margin-bottom:4px">No matching movies found</p>
+              <p style="font-weight:500;color:var(--ink);margin-bottom:4px">No matching movies found</p>
               <p class="movie-night-hint">${esc((res && res.hint) || 'Try rolling in another category like "Quick Picks" or "Surprise Me"!')}</p>
               ${currentCap && !(res && res.hint && /unrated/i.test(res.hint)) ? `<p class="movie-night-hint">Unrated films are hidden while a rating cap is on.</p>` : ""}
             </div>

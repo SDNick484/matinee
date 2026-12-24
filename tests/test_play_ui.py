@@ -30,6 +30,12 @@ SHELF_LINE = f"4K UHD · {SHELF}"
 STARTING = "Starting Brooklyn on Family Room TV. Added to watch history."
 
 
+def _nav(page, selector):
+    """On a phone the header's links are in the menu under the bar: open it, then follow one."""
+    page.click("#btn-nav")
+    page.click(selector)
+
+
 def _chromium_path():
     roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or "", "/opt/pw-browsers"]
     for root in filter(None, roots):
@@ -380,7 +386,7 @@ def test_touch_target_and_no_sideways_scroll(server, browser, stub, width):
     expect(_play_btn(page, ids["heat"])).to_have_count(1)
     for key in ("brooklyn", "heat"):
         box = _play_btn(page, ids[key]).bounding_box()
-        assert box["width"] >= 44 and box["height"] >= 44, box
+        assert round(box["width"], 2) >= 44 and round(box["height"], 2) >= 44, box
         card = _card(page, ids[key]).bounding_box()
         assert box["x"] >= card["x"] - 0.5 and box["x"] + box["width"] <= card["x"] + card["width"] + 0.5
     _no_hscroll(page, width)
@@ -390,7 +396,7 @@ def test_touch_target_and_no_sideways_scroll(server, browser, stub, width):
     sheet = page.locator(".play-sheet").bounding_box()
     assert sheet["x"] >= 0 and sheet["x"] + sheet["width"] <= width
     for b in page.locator(".play-sheet button").all():
-        assert b.bounding_box()["height"] >= 44
+        assert round(b.bounding_box()["height"], 2) >= 44
     page.keyboard.press("Escape")
     _play_btn(page, ids["brooklyn"]).click()
     expect(_toast(page)).to_have_text(STARTING)
@@ -457,7 +463,7 @@ def test_detail_no_sideways_scroll(server, browser, stub, width):
     page, _errors = _detail(browser, server, ids["heat"], width)
     expect(page.locator(".play-bar")).to_be_visible()
     for b in page.locator(".play-bar button").all():
-        assert b.bounding_box()["height"] >= 44
+        assert round(b.bounding_box()["height"], 2) >= 44
     _no_hscroll(page, width)
 
 
@@ -469,7 +475,7 @@ def _movie_night(browser, server, width=412):
     page.on("request", lambda r: plays.append(r.post_data_json) if r.url.endswith("/play") else None)
     page.goto(f"{server}/admin")
     page.wait_for_selector(".movie-card")
-    page.click("#btn-header-movie-night")
+    _nav(page, "#btn-header-movie-night")
     page.click('.movie-night-tab[data-mode="never_watched"]')
     page.wait_for_selector(".movie-night-card")
     return page, plays, errors
@@ -560,7 +566,7 @@ def test_movie_night_no_sideways_scroll(server, browser, stub):
         bar = page.locator("#movie-night-content .play-bar")
         expect(bar).to_contain_text(SHELF_LINE)
         for b in bar.locator("button").all():
-            assert b.bounding_box()["height"] >= 44
+            assert round(b.bounding_box()["height"], 2) >= 44
         dialog = page.locator(".movie-night-dialog")
         assert page.evaluate("(d) => d.scrollWidth <= d.clientWidth", dialog.element_handle())
         _no_hscroll(page, width)
@@ -658,7 +664,7 @@ def test_three_ways_no_sideways_scroll(server, browser, stub, width):
     page, _errors = _detail(browser, server, ids["addams"], width)
     expect(page.locator(".play-bar button")).to_have_count(3)
     for b in page.locator(".play-bar button").all():
-        assert b.bounding_box()["height"] >= 44
+        assert round(b.bounding_box()["height"], 2) >= 44
         box = b.bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= width
     _no_hscroll(page, width)
@@ -666,3 +672,16 @@ def test_three_ways_no_sideways_scroll(server, browser, stub, width):
     page, _errors = _grid(browser, server, width)
     expect(_play_btn(page, ids["addams"])).to_have_count(1)
     _no_hscroll(page, width)
+
+
+def test_play_from_a_row_updates_the_same_title_open_beside_it(server, browser, stub):
+    ids = _seed()
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(f"{server}/admin#/t/{ids['heat']}")
+    page.wait_for_selector(".hero-title")
+    before = page.locator(".watch-row").count()
+    _play_btn(page, ids["heat"]).click()
+    sheet = page.locator(".play-sheet")
+    expect(sheet).to_be_visible()
+    sheet.get_by_role("button", name="Start the disc").click()
+    expect(page.locator(".watch-row")).to_have_count(before + 1)

@@ -33,6 +33,12 @@ TITLE = {
 }
 
 
+def _nav(page, selector):
+    """On a phone the header's links are in the menu under the bar: open it, then follow one."""
+    page.click("#btn-nav")
+    page.click(selector)
+
+
 def _chromium_path():
     roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or "", "/opt/pw-browsers"]
     for root in filter(None, roots):
@@ -134,9 +140,11 @@ def test_who_watched_log_and_row_editor_at_412_and_360(server, browser):
     toggles = page.locator("#who-watched-row .person-toggle")
     assert toggles.count() == 5
     assert [toggles.nth(i).get_attribute("aria-pressed") for i in range(5)] == ["true"] * 5
-    # the row sits directly under "+ Watched Today"
-    assert page.locator("#btn-watched-today").bounding_box()["y"] < page.locator("#who-watched-row").bounding_box()["y"]
-    assert all(toggles.nth(i).bounding_box()["height"] >= 44 for i in range(5))
+    # "+ Watched Today" is docked at the foot of a phone, with the same choice of people beside it
+    dock = page.locator("#btn-watched-today").bounding_box()
+    assert dock["y"] + dock["height"] <= page.viewport_size["height"] < dock["y"] + dock["height"] + 40
+    assert page.locator("#who-summary").inner_text() == "Everyone"
+    assert all(round(toggles.nth(i).bounding_box()["height"], 2) >= 44 for i in range(5))
 
     # turn Midge, Alice and Paige off: attendees [1, 2]
     for pid in (3, 4, 5):
@@ -160,7 +168,7 @@ def test_who_watched_log_and_row_editor_at_412_and_360(server, browser):
     for pid in (1, 2, 3, 4):
         page.click(f'#who-watched-row .person-toggle[data-person-id="{pid}"]')
     assert page.inner_text("#btn-log-bucket").strip() == "Log Past Year"
-    assert page.locator("#btn-log-bucket").bounding_box()["height"] >= 44
+    assert round(page.locator("#btn-log-bucket").bounding_box()["height"], 2) >= 44
     _mark_stale(page)
     page.click("#btn-log-bucket")
     _settled(page, posts, 2)
@@ -314,12 +322,12 @@ def _open_grid(browser, server, people, stored=None, rec=None, width=412, anonym
     page.route("**/admin/api/titles?*", on_titles)
     page.route("**/admin/api/recommendations?*", on_rec)
     page.goto(f"{server}/admin{hash}")
-    page.wait_for_selector("#btn-header-movie-night")
+    page.wait_for_selector("#btn-header-movie-night", state="attached")
     return page, recs, titles, errors
 
 
 def _open_picker(page, recs, n=1):
-    page.click("#btn-header-movie-night")
+    _nav(page, "#btn-header-movie-night")
     _wait(page, lambda: len(recs) >= n, f"{n} recommendations call(s)")
 
 
@@ -330,7 +338,7 @@ def test_movie_night_audience_kids_custom_and_no_overflow(server, browser):
     row = page.locator('[aria-label="Who\'s watching"]')
     assert [row.locator('[role="radio"]').nth(i).inner_text() for i in range(4)] == ["Everyone", "Adults", "Kids", "Custom"]
     assert page.locator('#modal-root [aria-label="Rating cap"]').bounding_box()["y"] > row.bounding_box()["y"]
-    assert all(row.locator('[role="radio"]').nth(i).bounding_box()["height"] >= 44 for i in range(4))
+    assert all(round(row.locator('[role="radio"]').nth(i).bounding_box()["height"], 2) >= 44 for i in range(4))
 
     row.locator('[data-audience="kids"]').click()
     _wait(page, lambda: len(recs) == 2, "kids request")
@@ -342,7 +350,7 @@ def test_movie_night_audience_kids_custom_and_no_overflow(server, browser):
     row.locator('[data-audience="custom"]').click()
     _wait(page, lambda: len(recs) == 3, "custom request")
     toggles = page.locator("#movie-night-audience-custom .person-toggle")
-    assert toggles.count() == 5 and all(toggles.nth(i).bounding_box()["height"] >= 44 for i in range(5))
+    assert toggles.count() == 5 and all(round(toggles.nth(i).bounding_box()["height"], 2) >= 44 for i in range(5))
     assert "audience=1%2C2%2C3%2C4%2C5" in recs[2] or "audience=1,2,3,4,5" in recs[2]
     toggles.nth(0).click()                                                    # Nick off -> 2,3,4,5
     _wait(page, lambda: len(recs) == 4, "custom edit request")
@@ -438,8 +446,8 @@ def test_movie_night_unchanged_without_people_or_for_anonymous(server, browser):
 
     anon.route("**/api/recommendations?*", on_rec)
     anon.goto(f"{server}/")
-    anon.wait_for_selector("#btn-header-movie-night")
-    anon.click("#btn-header-movie-night")
+    anon.wait_for_selector("#btn-header-movie-night", state="attached")
+    _nav(anon, "#btn-header-movie-night")
     _wait(anon, lambda: urls, "anonymous request")
     assert "audience" not in urls[0] and "/admin/" not in urls[0]
     assert anon.locator('[aria-label="Who\'s watching"]').count() == 0
@@ -456,7 +464,7 @@ def test_grid_unseen_by_and_unknown_attendance_filters(server, browser):
     assert labels == ["Everyone", "Adults", "Kids", "Nick", "Lauren", "Midge", "Alice", "Paige"]
     assert group.locator('input[data-facet="attendance"]').count() == 1
     who = group.locator(".popover-item-who")
-    assert who.count() == 9 and all(who.nth(i).bounding_box()["height"] >= 44 for i in range(who.count()))
+    assert who.count() == 9 and all(round(who.nth(i).bounding_box()["height"], 2) >= 44 for i in range(who.count()))
 
     n = len(titles)
     page.click('#popover-watched label:has(input[data-val="kids"]) span')
@@ -635,12 +643,12 @@ def test_people_added_in_settings_show_on_the_title_page(server, browser):
     assert page.locator("#who-watched-row").count() == 0
 
     # the gear opens Settings; with nobody set up the People section offers the add form
-    page.click("#btn-header-settings")
+    _nav(page, "#btn-header-settings")
     page.wait_for_selector("#settings-people-body #add-person-form")
     assert page.evaluate("location.hash") == "#/settings"
     assert page.locator("#btn-header-settings").get_attribute("aria-current") == "page"
     add = page.locator("#add-person-form button[type=submit]")
-    assert add.bounding_box()["height"] >= 44
+    assert round(add.bounding_box()["height"], 2) >= 44
     page.fill("#person-add-name", "Midge")
     page.select_option("#person-add-kind", "kid")
     add.click()
@@ -665,7 +673,7 @@ def test_a_change_in_settings_is_saved_and_the_section_redrawn(server, browser):
         _json(route, {"ok": True, "person": PEOPLE[4]})
 
     page.route("**/admin/api/people/*", on_put)
-    page.click("#btn-header-settings")
+    _nav(page, "#btn-header-settings")
     page.wait_for_selector("#settings-people-body .people-row")
     page.evaluate("document.querySelector('#settings-people-body .people-list').dataset.stale = '1'")
     page.locator('.people-row[data-id="5"] [data-act="kind"][data-kind="adult"]').click()

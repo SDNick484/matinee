@@ -1180,7 +1180,7 @@ def test_certification_override_validation(monkeypatch):
 
 # ------------------------------------------------------------------- Ask: schema v8 and title_cards
 CARD_KEYS = {"id", "title", "year", "poster_url", "poster_file", "formats", "has_disc", "has_digital",
-             "has_both", "added_on", "user_rating", "last_watched", "watch_count"}
+             "has_both", "added_on", "user_rating", "last_watched", "watch_count", "runtime", "certification", "copies"}
 
 
 def test_schema_v8_ask_log_idempotent():
@@ -1227,8 +1227,30 @@ def test_title_cards_order_and_copies():
     for card in cards:
         # an editors' grid row is the card plus `play` (Play on TV, null while HA_PLAY_WEBHOOK_URL is empty)
         assert rows[card["id"]].pop("play") is None
-        assert {k: v for k, v in card.items() if k != "copies"} == rows[card["id"]]
+        assert card == rows[card["id"]]
     assert matinee.title_cards(con, []) == []
+    con.close()
+
+
+def test_grid_rows_say_where_each_copy_is():
+    """The list answers "where is it?": every copy with its format and place, oldest first, the effective
+    certification and the runtime. The same for a visitor, and never an editor-only copy field."""
+    tid = add(155)["id"]
+    con = matinee.connect()
+    room = con.execute("INSERT INTO locations (parent_id, name) VALUES (NULL, 'Family Room')").lastrowid
+    shelf = con.execute("INSERT INTO locations (parent_id, name) VALUES (?, 'Shelf 1')", (room,)).lastrowid
+    con.execute("UPDATE copies SET location_id=?, code_status='unredeemed', price_cents=2499, added_by='alex' WHERE title_id=?",
+                (shelf, tid))
+    con.execute("INSERT INTO copies (title_id, kind, format, service) VALUES (?, 'digital', 'Digital 4K', 'Movies Anywhere')", (tid,))
+    con.commit()
+    assert c.put(f"/admin/api/titles/{tid}/certification", json={"certification": "R"}).status_code == 200
+    want = [{"kind": "physical", "format": "Blu-ray", "service": None, "location_path": "Family Room › Shelf 1"},
+            {"kind": "digital", "format": "Digital 4K", "service": "Movies Anywhere", "location_path": None}]
+    for prefix in ("/admin/api", "/api"):
+        [row] = c.get(f"{prefix}/titles").get_json()["titles"]
+        assert row["copies"] == want
+        assert row["certification"] == "R" and row["runtime"] == 152
+        assert c.get(f"{prefix}/facets").get_json()["copy_counts"] == {"total": 2, "digital": 1}
     con.close()
 
 

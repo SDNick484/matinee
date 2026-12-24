@@ -1,10 +1,10 @@
 // Matinee — title view: copies, ratings, watches, neighbours (7.3).
 import {
   api, centsToDollars, certSlotHtml, esc, formatRuntime, getChipClass, isAdmin, redrawIfCurrent, state, toast, whileBusy,
-  writeThenRedraw
+  openPopover, closeFilterPopovers, writeThenRedraw
 } from "./core.js";
 import {
-  BUCKET_LABELS, formatCopyLabel, formatLastWatched, formatReadableDate, formatRelativeDate, getChipIcon,
+  BUCKET_LABELS, formatLastWatched, formatReadableDate, formatRelativeDate, getChipIcon,
   icon
 } from "./icons.js";
 import { navigate } from "./router.js";
@@ -15,6 +15,8 @@ import {
 } from "./forms.js";
 import { bindWantSection, wantSectionHTML } from "./wishlist.js";
 import { playBarHtml, wirePlay } from "./play.js";
+import { confirmModal } from "./modal.js";
+import { isSplit } from "./shell.js";
 
   // ================================================================= 7.3 Detail Page
   // Editor-only line under a copy: the digital code (discs only, and only while it says something), the purchase date
@@ -31,23 +33,44 @@ import { playBarHtml, wirePlay } from "./play.js";
     return parts.length ? `<span class="copy-meta copy-extra">${esc(parts.join(" · "))}</span>` : "";
   }
 
-  // `fresh` is the title's detail when the caller already has it (the play route answers with it): drawn without the
-  // loading screen, the fetch or the scroll to the top.
-  async function renderDetail(container, titleId, fresh = null) {
+  // Prev and Next follow the list. It can arrive after the title (a deep link) or change beside it, so the newest title
+  // page leaves its refresh here.
+  let refreshArrows = () => {};
+  window.addEventListener("matinee:listloaded", () => refreshArrows());
+
+  let drawSeq = 0;   // the page stays usable while it is redrawn, so only the newest redraw may draw
+  // The newest rating given here. It outranks an answer that left the server before it was saved.
+  let given = { id: null, value: null, saving: false, n: 0 };
+
+  // ▶ on the row of the title that is open beside the list.
+  window.addEventListener("matinee:played", (e) => {
+    const view = document.getElementById("view");
+    if (e.detail.title && view && isSplit() && String(state.route.params.id) === String(e.detail.id)) {
+      renderDetail(view, state.route.params.id, e.detail.title);
+    }
+  });
+
+  // `fresh` is the title's detail when the caller already has it (the play route answers with it). `arriving` is true
+  // when the user has just come to this title; without it this is the same page again after a write, so it is redrawn
+  // in place: no loading screen, no scroll, and focus stays on the control that was used.
+  async function renderDetail(container, titleId, fresh = null, { arriving = false } = {}) {
     const seq = state.routeSeq;   // see core.js: stop after an await once the user has navigated away
-    if (!fresh) {
+    if (arriving || !container.querySelector(".detail-view")) {
       window.scrollTo({ top: 0, behavior: "instant" });
       container.innerHTML = `
-        <div style="text-align:center;padding:48px 16px;color:var(--ink-2)">Loading movie details…</div>
+        <div class="page-loading">Loading movie details…</div>
       `;
     }
+    const mine = ++drawSeq;
+    const gone = () => seq !== state.routeSeq || mine !== drawSeq;
+    const givenBefore = given.n;
 
     const apiPrefix = isAdmin ? "/admin/api" : "/api";
     let title;
     try {
       title = fresh || await api(`${apiPrefix}/titles/${titleId}`);
     } catch (err) {
-      if (seq !== state.routeSeq) return;
+      if (gone()) return;
       if (err.status === 404) {
         container.innerHTML = `
           <div class="empty-state">
@@ -68,6 +91,8 @@ import { playBarHtml, wirePlay } from "./play.js";
       return;
     }
 
+    if (given.id === String(titleId) && (given.saving || given.n !== givenBefore)) title.user_rating = given.value;
+
     const runtimeStr = formatRuntime(title.runtime);
     const metaParts = [];
     if (title.year) metaParts.push(esc(title.year));
@@ -75,48 +100,22 @@ import { playBarHtml, wirePlay } from "./play.js";
     if (title.certification || isAdmin) {
       metaParts.push(`<span id="cert-slot">${certSlotHtml(title)}</span>`);
     }
-    if (title.tmdb_vote && title.tmdb_vote > 0) {
-      metaParts.push(`<span class="score">★ ${title.tmdb_vote.toFixed(1)}</span>`);
-    }
 
-    const ratingsHtml = [];
-    if (title.omdb) {
-      if (title.omdb.imdb_rating !== null && title.omdb.imdb_rating !== undefined) {
-        const votesStr = title.omdb.imdb_votes ? ` (${Number(title.omdb.imdb_votes).toLocaleString()} votes)` : "";
-        const imdbId = title.omdb.imdb_id || title.imdb_id;
-        const imdbUrl = imdbId ? `https://www.imdb.com/title/${encodeURIComponent(imdbId)}/` : null;
-        const tag = imdbUrl ? "a" : "span";
-        const href = imdbUrl ? `href="${imdbUrl}" target="_blank" rel="noopener noreferrer"` : "";
-        ratingsHtml.push(
-          `<${tag} ${href} class="rating-badge rating-imdb" title="IMDb Rating${votesStr}">` +
-          `<span class="rating-logo">IMDb</span> ★ ${Number(title.omdb.imdb_rating).toFixed(1)}` +
-          `</${tag}>`
-        );
-      }
-      if (title.omdb.rotten_tomatoes_score !== null && title.omdb.rotten_tomatoes_score !== undefined) {
-        const rtScore = title.omdb.rotten_tomatoes_score;
-        const rtIcon = icon("dot", rtScore >= 60 ? "ico-rt-fresh" : "ico-rt-rotten");
-        ratingsHtml.push(
-          `<span class="rating-badge rating-rt" title="Rotten Tomatoes Tomatometer">` +
-          `${rtIcon} ${rtScore}%` +
-          `</span>`
-        );
-      }
-      if (title.omdb.metacritic_score !== null && title.omdb.metacritic_score !== undefined) {
-        const metaScore = title.omdb.metacritic_score;
-        const tierClass = metaScore >= 61 ? "rating-meta-good" : (metaScore >= 40 ? "rating-meta-mixed" : "rating-meta-bad");
-        ratingsHtml.push(
-          `<span class="rating-badge ${tierClass}" title="Metacritic Metascore">` +
-          `<span class="rating-logo">METASCORE</span> ${metaScore}` +
-          `</span>`
-        );
-      }
+    // Outside scores, each under its own name.
+    const omdb = title.omdb || {};
+    const has = (v) => v !== null && v !== undefined;
+    const scores = [];
+    if (title.tmdb_vote && title.tmdb_vote > 0) scores.push(["TMDB", title.tmdb_vote.toFixed(1)]);
+    if (has(omdb.imdb_rating)) {
+      const imdbId = omdb.imdb_id || title.imdb_id;
+      const votes = omdb.imdb_votes ? `${Number(omdb.imdb_votes).toLocaleString()} votes` : "";
+      const value = Number(omdb.imdb_rating).toFixed(1);
+      scores.push(["IMDb", imdbId
+        ? `<a href="https://www.imdb.com/title/${encodeURIComponent(imdbId)}/" target="_blank" rel="noopener noreferrer" title="${esc(votes || "Open on IMDb")}">${value}</a>`
+        : value]);
     }
-
-    const heroBgSrc = title.backdrop_url || (title.backdrop_file ? `/images/${esc(title.backdrop_file)}` : null);
-    const heroBgStyle = heroBgSrc
-      ? `style="background-image: url('${heroBgSrc}');"`
-      : "";
+    if (has(omdb.rotten_tomatoes_score)) scores.push(["Rotten Tomatoes", `${Number(omdb.rotten_tomatoes_score)}%`]);
+    if (has(omdb.metacritic_score)) scores.push(["Metacritic", String(Number(omdb.metacritic_score))]);
 
     const posterDetailSrc = title.poster_large_url || title.poster_url || (title.poster_file ? `/images/${esc(title.poster_file)}` : null);
     const posterHtml = posterDetailSrc
@@ -127,7 +126,7 @@ import { playBarHtml, wirePlay } from "./play.js";
 
     // "Who watched" (editors only, and only once a person exists): otherwise this view is exactly as before.
     if (isAdmin && state.peopleReady) await state.peopleReady;   // started once by router.js
-    if (seq !== state.routeSeq) return;
+    if (gone()) return;
     document.title = `${title.title}${title.year ? ` (${title.year})` : ""} · Matinee`;   // router.js resets it elsewhere
     const people = isAdmin ? activePeople() : [];
     const showWho = people.length > 0;
@@ -139,16 +138,26 @@ import { playBarHtml, wirePlay } from "./play.js";
       return people.filter((p) => !adultsOnly || p.kind === "adult").map((p) => p.id);
     };
     const whoRowHTML = () =>
-      `<div class="who-watched" id="who-watched-row"><span class="who-watched-label">Who watched</span>${personTogglesHTML(ratedIds(), whoLabel)}</div>`;
+      `<div class="log-line who-watched" id="who-watched-row"><span class="log-label who-watched-label">Who watched</span>${personTogglesHTML(ratedIds(), whoLabel)}</div>`;
+    // "Everyone", "Adults", "Kids", or the names.
+    const whoSummary = (ids) => {
+      const of = (kind) => people.filter((p) => p.kind === kind).map((p) => p.id);
+      const same = (list) => list.length > 0 && list.length === ids.length && list.every((id) => ids.includes(id));
+      if (!ids.length) return "Nobody";
+      if (same(people.map((p) => p.id))) return "Everyone";
+      if (same(of("adult"))) return "Adults";
+      if (same(of("kid"))) return "Kids";
+      return people.filter((p) => ids.includes(p.id)).map((p) => p.name).join(", ");
+    };
     const watchDatesHTML = (w) =>
       w.date_bucket && BUCKET_LABELS[w.date_bucket]
         ? (w.date_bucket === "unknown"
-            ? `<span class="watch-row-date">${icon("calendar")} Watched (Date unknown)</span><span class="badge badge-subtle">Historical</span>`
-            : `<span class="watch-row-date">${icon("calendar")} Watched ${esc(BUCKET_LABELS[w.date_bucket])}</span><span class="badge badge-subtle">Estimated</span>`
+            ? `<span class="watch-row-date">Watched (Date unknown)</span><span class="badge badge-subtle">Historical</span>`
+            : `<span class="watch-row-date">Watched ${esc(BUCKET_LABELS[w.date_bucket])}</span><span class="badge badge-subtle">Estimated</span>`
           )
         : (w.watched_date
-            ? `<span class="watch-row-date">${icon("calendar")} ${formatReadableDate(w.watched_date)}</span><span class="watch-row-rel">(${formatRelativeDate(w.watched_date)})</span>`
-            : `<span class="watch-row-date">${icon("calendar")} Watched (Date unknown)</span><span class="badge badge-subtle">Historical</span>`
+            ? `<span class="watch-row-date">${formatReadableDate(w.watched_date)}</span><span class="watch-row-rel">${formatRelativeDate(w.watched_date)}</span>`
+            : `<span class="watch-row-date">Watched (Date unknown)</span><span class="badge badge-subtle">Historical</span>`
           );
     const watchWhoHTML = (w) => {
       if (!showWho) return "";
@@ -157,14 +166,14 @@ import { playBarHtml, wirePlay } from "./play.js";
     };
     const watchRowHTML = (w, idx) => `
                 <div class="watch-row ${idx >= 3 ? "watch-row-extra hidden" : ""}" data-watch-id="${w.id}">
-                  <div class="watch-row-main" style="display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap">
+                  <div class="watch-row-main">
                     ${watchDatesHTML(w)}
                     ${watchWhoHTML(w)}
                   </div>
-                  ${w.notes ? `<div class="watch-row-notes" style="width:100%;font-size:var(--fs-xs);color:var(--ink-2);margin-top:2px;padding-left:4px">${esc(w.notes)}</div>` : ""}
+                  ${w.notes ? `<div class="watch-row-notes">${esc(w.notes)}</div>` : ""}
                   ${
                     isAdmin
-                      ? `<button type="button" class="btn btn-sm btn-danger btn-delete-watch" data-id="${w.id}" title="Delete watch entry" style="margin-left:auto;padding:2px 8px;font-size:var(--fs-xs)">✕</button>`
+                      ? `<button type="button" class="btn-ico btn-delete-watch" data-id="${w.id}" title="Delete watch entry" aria-label="Delete this watch">${icon("trash")}</button>`
                       : ""
                   }
                 </div>
@@ -179,266 +188,245 @@ import { playBarHtml, wirePlay } from "./play.js";
     };
     const [prevMovie, nextMovie] = adjacentOf(titlesList);
 
-    container.innerHTML = `
-      <div class="detail-view">
-        <div class="detail-nav-bar">
-          <a href="${state.grid.lastHash || "#/"}" class="back-link" id="btn-back">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
-            Back to collection
-          </a>
-          <div class="detail-adjacent-nav">
-            <a href="${prevMovie ? `#/t/${prevMovie.id}` : "#"}"
-               class="nav-arrow-btn ${!prevMovie ? "disabled" : ""}"
-               id="btn-prev-movie"
-               title="${prevMovie ? `Previous: ${esc(prevMovie.title)} (←)` : "No previous movie"}"
-               aria-label="Previous movie"
-               ${!prevMovie ? 'aria-disabled="true" tabindex="-1"' : ""}>
-              ‹ Prev
-            </a>
-            <a href="${nextMovie ? `#/t/${nextMovie.id}` : "#"}"
-               class="nav-arrow-btn ${!nextMovie ? "disabled" : ""}"
-               id="btn-next-movie"
-               title="${nextMovie ? `Next: ${esc(nextMovie.title)} (→)` : "No next movie"}"
-               aria-label="Next movie"
-               ${!nextMovie ? 'aria-disabled="true" tabindex="-1"' : ""}>
-              Next ›
-            </a>
-          </div>
-        </div>
+    const arrow = (id, movie, label, key, text) => `<a href="${movie ? `#/t/${movie.id}` : "#"}" class="nav-arrow-btn ${!movie ? "disabled" : ""}" id="${id}"
+               title="${movie ? `${label}: ${esc(movie.title)} (${key})` : `No ${label.toLowerCase()} movie`}" aria-label="${label} movie"
+               ${!movie ? 'aria-disabled="true" tabindex="-1"' : ""}>${text}</a>`;
+    const rated = title.user_rating !== null && title.user_rating !== undefined;
+    const ratingText = (v) => (v !== null && v !== undefined
+      ? `<span class="star" aria-hidden="true">★</span> ${Number(v).toFixed(1)} <small>/ 10</small>` : "Unrated");
 
-        <section class="hero">
-          <div class="hero-bg ${title.backdrop_file ? "" : "fallback"}" ${heroBgStyle}></div>
-          <div class="hero-body">
-            <div class="hero-poster">
-              ${posterHtml}
-            </div>
-            <div class="hero-info">
-              <h1 class="hero-title">${esc(title.title)}</h1>
-              <div class="meta-line">
-                ${metaParts.join(' <span style="opacity:0.4">·</span> ')}
-              </div>
-              ${isAdmin ? playBarHtml(title) : ""}
-              ${
-                ratingsHtml.length > 0
-                  ? `<div class="ratings-row">${ratingsHtml.join("")}</div>`
-                  : ""
-              }
-              ${
-                title.collection_name
-                  ? `<div style="font-size:var(--fs-sm);color:var(--amber);font-weight:600">${esc(title.collection_name)}</div>`
-                  : ""
-              }
-              ${
-                title.genres && title.genres.length > 0
-                  ? `<div class="chips" style="margin-top:var(--s1)">
-                      ${title.genres.map((g) => `<span class="chip" style="background:var(--raised);color:var(--ink-2)">${esc(g)}</span>`).join("")}
-                    </div>`
-                  : ""
-              }
-              ${listChipsHTML(title)}
-              ${
-                isAdmin
-                  ? `
-                <div class="rating-widget" id="rating-widget">
-                  <div class="rating-header">
-                    <span class="rating-label">Personal Rating</span>
-                    <span class="rating-score-display" id="rating-display">
-                      ${title.user_rating !== null && title.user_rating !== undefined ? `★ ${Number(title.user_rating).toFixed(1)} <small style="font-size:var(--fs-xs);font-weight:400;color:var(--ink-2)">/ 10</small>` : "Unrated"}
-                    </span>
-                  </div>
-                  <div class="rating-controls">
-                    <button type="button" class="btn btn-sm btn-ghost rating-step-btn" id="btn-rating-minus" aria-label="Decrease rating by 0.5">−</button>
-                    <input type="range" class="rating-slider" id="rating-slider" min="0" max="10" step="0.5" value="${title.user_rating !== null && title.user_rating !== undefined ? title.user_rating : 7.0}">
-                    <button type="button" class="btn btn-sm btn-ghost rating-step-btn" id="btn-rating-plus" aria-label="Increase rating by 0.5">+</button>
-                    <button type="button" class="btn btn-sm btn-ghost" id="btn-rating-clear" ${title.user_rating === null || title.user_rating === undefined ? "disabled" : ""}>Clear</button>
-                    ${listsButtonHTML()}
-                  </div>
-                </div>
-              `
-                  : title.user_rating !== null && title.user_rating !== undefined
-                  ? `
-                <div class="rating-widget-public">
-                  <span class="rating-label">Personal Rating:</span>
-                  <span class="badge-rating-detail">★ ${Number(title.user_rating).toFixed(1)} / 10</span>
-                </div>
-              `
-                  : ""
-              }
-            </div>
-          </div>
-        </section>
-
-        ${
-          title.overview
-            ? `
-          <section class="detail-section">
-            <h3>Overview</h3>
-            <p class="overview-text">${esc(title.overview)}</p>
-          </section>
-        `
-            : ""
-        }
-
-        <section class="detail-section watch-section">
-          <div class="watch-section-header">
-            <div>
-              <h3 style="margin-bottom:2px">Watch History</h3>
-              <div class="last-watched-tag" id="last-watched-tag">
-                ${formatLastWatched(title.last_watched, title.watch_count)}
-              </div>
-            </div>
-            ${
-              isAdmin
-                ? `
-              <div class="watch-header-actions">
-                <button type="button" class="btn btn-sm" id="btn-watched-today">+ Watched Today</button>
-              </div>
-            `
-                : ""
-            }
-            ${showWho ? whoRowHTML() : ""}
-          </div>
-
-          ${
-            isAdmin
-              ? `
-            <div class="watch-log-form">
-              <div class="watch-log-inputs">
-                <input type="date" id="input-watch-date" class="watch-date-input" max="${new Date().toISOString().slice(0, 10)}">
-                <button type="button" class="btn btn-sm btn-ghost" id="btn-log-watch">Log Date</button>
-              </div>
-              <div class="watch-bucket-buttons">
-                <button type="button" class="btn btn-watch-bucket" data-bucket="past_year">Past Year</button>
-                <button type="button" class="btn btn-watch-bucket" data-bucket="1_2_years">1–2 Years</button>
-                <button type="button" class="btn btn-watch-bucket" data-bucket="2_5_years">2–5 Years</button>
-                <button type="button" class="btn btn-watch-bucket" data-bucket="5_10_years">5–10 Years</button>
-                <button type="button" class="btn btn-watch-bucket" data-bucket="over_10_years">10+ Years</button>
-                <button type="button" class="btn btn-watch-bucket" data-bucket="unknown">Date Unknown</button>
-                ${showWho ? `<button type="button" class="btn btn-sm" id="btn-log-bucket" hidden>Log</button>` : ""}
-              </div>
-            </div>
-          `
-              : ""
-          }
-
-          ${
-            !title.watches || title.watches.length === 0
-              ? `<div style="color:var(--ink-2);padding:var(--s2) 0">No recorded watches yet.</div>`
-              : `
-            <div class="watch-log-list" id="watch-log-list">
-              ${title.watches.map((w, idx) => watchRowHTML(w, idx))
-                .join("")}
-              ${
-                title.watches.length > 3
-                  ? `<button type="button" class="btn btn-sm btn-ghost watch-toggle-btn" id="btn-toggle-watches">Show all ${title.watches.length} watches</button>`
-                  : ""
-              }
-            </div>
-          `
-          }
-        </section>
-
-        <section class="detail-section">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--s3)">
-            <h3 style="margin-bottom:0">Owned Copies (${copies.length})</h3>
-            ${
-              isAdmin
-                ? `<button class="btn btn-sm" id="btn-add-copy">+ Add copy</button>`
-                : ""
-            }
-          </div>
-
-          ${
-            copies.length === 0
-              ? `<div style="color:var(--ink-2);padding:var(--s2) 0">Not in the collection right now.</div>`
-              : `
-            <div class="copies-list">
-              ${copies
-                .map((cp) => {
-                  const label = formatCopyLabel(cp);
-                  const chipCls = getChipClass(cp.format);
-                  const locBadge =
-                    cp.kind === "physical" && cp.location_path
-                      ? `<span class="copy-location">${icon("pin")}${esc(cp.location_path)}</span>`
-                      : "";
-                  const edition = cp.edition ? `<span class="copy-edition">${esc(cp.edition)}</span>` : "";
-                  const addedInfo = cp.added_by
-                    ? `<span class="copy-meta">Added by ${esc(cp.added_by)}</span>`
-                    : "";
-
-                  return `
+    const copyHTML = (cp) => {
+      const digital = cp.kind === "digital";
+      const path = (cp.location_path || "").split(" › ").filter(Boolean);
+      const lead = digital ? cp.service || "Digital" : path.length ? path[path.length - 1] : "No location";
+      const rest = digital ? "" : path.slice(0, -1).join(" › ");
+      const edition = cp.edition ? `<span class="copy-edition">${esc(cp.edition)}</span>` : "";
+      const addedInfo = cp.added_by ? `<span class="copy-meta">Added by ${esc(cp.added_by)}</span>` : "";
+      return `
                     <div class="copy-row" data-copy-id="${cp.id}">
                       <div class="copy-info">
-                        <span class="chip ${chipCls}">${getChipIcon(cp.format)} ${esc(label)}</span>
+                        <span class="copy-lead${digital || path.length ? "" : " is-missing"}">${esc(lead)}</span>
+                        ${rest ? `<span class="copy-location">${esc(rest)}</span>` : ""}
                         ${edition}
-                        ${locBadge}
                         ${isAdmin ? copyExtraHTML(cp) : ""}
                         ${addedInfo}
                       </div>
+                      <span class="chip ${getChipClass(cp.format)}">${getChipIcon(cp.format)}${esc(cp.format)}</span>
                       ${
                         isAdmin
                           ? `
                         <div class="copy-actions">
-                          <button class="btn btn-sm btn-ghost btn-edit-copy" data-copy="${esc(JSON.stringify(cp))}">Edit</button>
-                          <button class="btn btn-sm btn-danger btn-delete-copy" data-id="${cp.id}">Delete</button>
+                          <button type="button" class="btn-ico btn-edit-copy" data-copy="${esc(JSON.stringify(cp))}" aria-label="Edit ${esc(cp.format)} copy" title="Edit">${icon("edit")}</button>
+                          <button type="button" class="btn-ico btn-delete-copy" data-id="${cp.id}" aria-label="Delete ${esc(cp.format)} copy" title="Delete">${icon("trash")}</button>
                         </div>
                       `
                           : ""
                       }
                     </div>
                   `;
-                })
-                .join("")}
+    };
+
+    const busy = container.querySelector("[data-had-focus]");   // the button that made the change (core.js whileBusy)
+    let had = busy ? busy.id : container.contains(document.activeElement) ? document.activeElement.id : "";
+    if (busy && !had) had = busy.matches(".btn-delete-copy") ? "btn-add-copy" : busy.matches(".btn-delete-watch") ? "btn-log-watch" : "";
+    container.innerHTML = `
+      <div class="detail-view">
+        <div class="detail-nav-bar">
+          <a href="${state.grid.lastHash || "#/"}" class="back-link" id="btn-back">${icon("left")}Collection</a>
+          <div class="detail-adjacent-nav">
+            ${arrow("btn-prev-movie", prevMovie, "Previous", "←", `${icon("left")}<span>Prev</span>`)}
+            ${arrow("btn-next-movie", nextMovie, "Next", "→", `<span>Next</span>${icon("right")}`)}
+            ${isAdmin ? `
+            <div class="filter-popover" id="popover-more">
+              <button type="button" class="btn-ico" id="btn-more" aria-expanded="false" aria-label="More" title="More">${icon("more")}</button>
+              <div class="popover-menu" popover="manual" role="group" aria-label="More for this movie">
+                <button type="button" class="menu-item" id="btn-refresh-tmdb">${icon("refresh")}Refresh from TMDB</button>
+                <button type="button" class="menu-item" id="btn-change-cover">${icon("image")}Change cover</button>
+                ${title.custom_poster ? `<button type="button" class="menu-item" id="btn-revert-cover">${icon("undo")}Use TMDB poster</button>` : ""}
+                <button type="button" class="menu-item is-danger" id="btn-delete-title">${icon("trash")}Delete title</button>
+                <button type="button" class="btn btn-ghost sheet-done" data-close-menu>Cancel</button>
+              </div>
             </div>
-          `
+            <input type="file" id="input-cover" accept="image/jpeg,image/png,image/webp,image/*" hidden>` : ""}
+          </div>
+        </div>
+
+        <article class="detail-doc">
+        <section class="hero">
+          <div class="hero-poster">
+            ${posterHtml}
+          </div>
+          <div class="hero-head">
+            <h1 class="hero-title${title.title.length > 60 ? " is-long" : ""}">${esc(title.title)}</h1>
+            <div class="meta-line">${metaParts.join('<span class="sep" aria-hidden="true">·</span>')}</div>
+            ${title.genres && title.genres.length > 0 ? `<div class="hero-line">${title.genres.map(esc).join(", ")}</div>` : ""}
+            ${title.collection_name ? `<div class="hero-line">${esc(title.collection_name)}</div>` : ""}
+          </div>
+          <div class="hero-info">
+            ${isAdmin ? playBarHtml(title) : ""}
+            ${scores.length ? `<dl class="scores">${scores.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>` : ""}
+            ${(title.lists || []).length || isAdmin ? `<div class="lists-line">${listChipsHTML(title)}${isAdmin ? listsButtonHTML() : ""}</div>` : ""}
+            ${
+              isAdmin
+                ? `
+            <div class="watch-now">
+              <button type="button" class="btn" id="btn-watched-today">+ Watched Today</button>
+              ${showWho ? `
+              <div class="filter-popover" id="popover-who">
+                <button type="button" class="btn btn-ghost" id="btn-who" aria-expanded="false"><span class="sr-only">Who watched: </span><span id="who-summary">${esc(whoSummary(ratedIds()))}</span>${icon("chev", "chev")}</button>
+                <div class="popover-menu who-menu" popover="manual" role="group" aria-label="Who watched">
+                  ${personTogglesHTML(ratedIds(), "Who is watching")}
+                  <button type="button" class="btn btn-ghost sheet-done" data-close-menu>Done</button>
+                </div>
+              </div>` : ""}
+            </div>`
+                : ""
+            }
+          </div>
+        </section>
+
+        <section class="detail-section">
+          <div class="section-head">
+            <h2>Where it is</h2>
+            ${isAdmin ? `<button type="button" class="btn btn-ghost" id="btn-add-copy">${icon("plus")}Add copy</button>` : ""}
+          </div>
+          ${
+            copies.length === 0
+              ? `<div class="section-empty">Not in the collection right now.</div>`
+              : `<div class="copies-list lines">${copies.map(copyHTML).join("")}</div>`
           }
+        </section>
 
-          ${isAdmin ? wantSectionHTML(title) : ""}
+        ${
+          isAdmin
+            ? `
+        <section class="detail-section" aria-label="Household rating">
+          <div class="rating-widget" id="rating-widget">
+            <div class="rating-header">
+              <span class="rating-score-display" id="rating-display">${ratingText(title.user_rating)}</span>
+              <span class="rating-label">Household rating</span>
+            </div>
+            <div class="rating-controls">
+              <button type="button" class="btn btn-ghost rating-step-btn" id="btn-rating-minus" aria-label="Decrease rating by 0.5">−</button>
+              <input type="range" class="rating-slider" id="rating-slider" min="0" max="10" step="0.5" value="${rated ? title.user_rating : 7.0}" aria-label="Household rating" aria-valuetext="${rated ? Number(title.user_rating).toFixed(1) : "Unrated"}">
+              <button type="button" class="btn btn-ghost rating-step-btn" id="btn-rating-plus" aria-label="Increase rating by 0.5">+</button>
+              <button type="button" class="btn btn-ghost" id="btn-rating-clear" ${rated ? "" : "disabled"}>Clear</button>
+            </div>
+          </div>
+        </section>`
+            : rated
+            ? `
+        <section class="detail-section" aria-label="Household rating">
+          <div class="rating-widget rating-widget-public">
+            <div class="rating-header">
+              <span class="rating-score-display">${ratingText(title.user_rating)}</span>
+              <span class="rating-label">Household rating</span>
+            </div>
+          </div>
+        </section>`
+            : ""
+        }
 
+        ${
+          title.overview
+            ? `
+        <section class="detail-section">
+          <div class="section-head"><h2>Overview</h2></div>
+          <p class="overview-text">${esc(title.overview)}</p>
+        </section>`
+            : ""
+        }
+
+        <section class="detail-section watch-section">
+          <div class="section-head">
+            <div>
+              <h2>Watch history</h2>
+              <div class="last-watched-tag" id="last-watched-tag">${formatLastWatched(title.last_watched, title.watch_count)}</div>
+            </div>
+          </div>
           ${
             isAdmin
               ? `
-            <div class="admin-bar">
-              <button class="btn btn-sm btn-ghost" id="btn-refresh-tmdb">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
-                Refresh from TMDB
-              </button>
-              <button type="button" class="btn btn-sm btn-ghost" id="btn-change-cover">${icon("image")} Change cover</button>
-              <input type="file" id="input-cover" accept="image/jpeg,image/png,image/webp,image/*" hidden>
-              ${title.custom_poster
-                ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-revert-cover">${icon("undo")} Use TMDB poster</button>`
-                : ""}
-              <button class="btn btn-sm btn-danger" id="btn-delete-title" style="margin-left:auto">
-                Delete title
-              </button>
+          <div class="watch-log-form lines">
+            ${showWho ? whoRowHTML() : ""}
+            <div class="log-line">
+              <label class="log-label" for="input-watch-date">On a date</label>
+              <div class="watch-log-inputs">
+                <input type="date" id="input-watch-date" class="watch-date-input" max="${new Date().toISOString().slice(0, 10)}">
+                <button type="button" class="btn btn-ghost" id="btn-log-watch">Log Date</button>
+              </div>
             </div>
+            <div class="log-line">
+              <span class="log-label" id="bucket-label">Not sure when</span>
+              <div class="watch-bucket-buttons" role="group" aria-labelledby="bucket-label">
+                ${Object.entries(BUCKET_LABELS).map(([k, l]) => `<button type="button" class="btn btn-watch-bucket" data-bucket="${k}"${showWho ? ' aria-pressed="false"' : ""}>${l}</button>`).join("")}
+                ${showWho ? `<button type="button" class="btn btn-ghost" id="btn-log-bucket" hidden>Log</button>` : ""}
+              </div>
+            </div>
+          </div>
           `
               : ""
           }
+          ${
+            !title.watches || title.watches.length === 0
+              ? `<div class="section-empty">No recorded watches yet.</div>`
+              : `
+          <div class="watch-log-list lines" id="watch-log-list">${title.watches.map((w, idx) => watchRowHTML(w, idx)).join("")}</div>
+          ${title.watches.length > 3 ? `<button type="button" class="btn btn-ghost watch-toggle-btn" id="btn-toggle-watches">Show all ${title.watches.length} watches</button>` : ""}
+          `
+          }
         </section>
+
+        ${isAdmin ? `<section class="detail-section"><div class="section-head"><h2>Wanted</h2></div>${wantSectionHTML(title)}</section>` : ""}
+        </article>
       </div>
     `;
+    if (had) document.getElementById(had)?.focus({ preventScroll: true });
 
-    if (!titlesList.length) {
-      const setArrow = (id, movie, label, key) => {
-        const a = document.getElementById(id);
-        if (!a) return;
-        a.href = movie ? `#/t/${movie.id}` : "#";
-        a.classList.toggle("disabled", !movie);
-        a.title = movie ? `${label}: ${movie.title} (${key})` : `No ${label.toLowerCase()} movie`;
-        if (movie) {
-          a.removeAttribute("aria-disabled");
-          a.removeAttribute("tabindex");
-        }
-      };
+    const setArrow = (id, movie, label, key) => {
+      const a = document.getElementById(id);
+      if (!a) return;
+      a.href = movie ? `#/t/${movie.id}` : "#";
+      a.classList.toggle("disabled", !movie);
+      a.title = movie ? `${label}: ${movie.title} (${key})` : `No ${label.toLowerCase()} movie`;
+      if (movie) {
+        a.removeAttribute("aria-disabled");
+        a.removeAttribute("tabindex");
+      } else {
+        a.setAttribute("aria-disabled", "true");
+        a.tabIndex = -1;
+      }
+    };
+    refreshArrows = () => {
+      if (seq !== state.routeSeq) return;
+      const [prev, next] = adjacentOf(state.grid.titles || []);
+      setArrow("btn-prev-movie", prev, "Previous", "←");
+      setArrow("btn-next-movie", next, "Next", "→");
+    };
+    if (!titlesList.length && !isSplit()) {   // beside the list, the list brings it
       api(`${apiPrefix}/titles?sort=title`).then((data) => {
         if (seq !== state.routeSeq) return;   // the user left this title: the grid loads its own list
         state.grid.titles = data.titles || [];
-        const [prev, next] = adjacentOf(state.grid.titles);
-        setArrow("btn-prev-movie", prev, "Previous", "←");
-        setArrow("btn-next-movie", next, "Next", "→");
+        refreshArrows();
       }).catch(() => {});   // no arrows: the page itself is fine
     }
+
+    // The More and Who watched menus
+    [["btn-more", "popover-more"], ["btn-who", "popover-who"]].forEach(([btnId, popId]) => {
+      const popover = document.getElementById(popId);
+      document.getElementById(btnId)?.addEventListener("click", () => {
+        const wasOpen = popover.classList.contains("open");
+        closeFilterPopovers();
+        if (!wasOpen) openPopover(popover);
+      });
+    });
+    // A choice in More closes it, and focus waits on its button for whatever the choice opens.
+    document.getElementById("popover-more")?.querySelectorAll(".menu-item").forEach((b) => {
+      b.addEventListener("click", () => {
+        closeFilterPopovers();
+        document.getElementById("btn-more")?.focus({ preventScroll: true });
+      });
+    });
 
     // Hook up Back button to maintain scroll and active filters
     document.getElementById("btn-back")?.addEventListener("click", (e) => {
@@ -497,7 +485,9 @@ import { playBarHtml, wirePlay } from "./play.js";
       container.querySelectorAll(".btn-delete-copy").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const copyId = btn.dataset.id;
-          if (!confirm("Delete this copy?")) return;
+          const cp = copies.find((c) => String(c.id) === copyId) || {};
+          const last = copies.length === 1 ? " It is the only copy, so the movie leaves the collection. Its rating and watch history stay." : " The movie, its rating and its watch history stay.";
+          if (!await confirmModal({ title: "Delete this copy?", body: `${cp.format || "Copy"}${cp.location_path || cp.service ? `, ${cp.location_path || cp.service}` : ""}.${last}`, action: "Delete copy" })) return;
           await whileBusy(btn, async () => {
             try {
               await writeThenRedraw(
@@ -549,8 +539,9 @@ import { playBarHtml, wirePlay } from "./play.js";
       });
 
       document.getElementById("btn-revert-cover")?.addEventListener("click", async (e) => {
-        if (!confirm(`Remove your cover for "${title.title}" and use the TMDB poster again?`)) return;
-        await whileBusy(e.currentTarget, async () => {
+        const btn = e.currentTarget;
+        if (!await confirmModal({ title: "Use the TMDB poster?", body: `Your own cover for ${title.title} is deleted.`, action: "Delete my cover" })) return;
+        await whileBusy(btn, async () => {
           try {
             await writeThenRedraw(
               () => api(`/admin/api/titles/${titleId}/poster`, { method: "DELETE" }),
@@ -564,8 +555,9 @@ import { playBarHtml, wirePlay } from "./play.js";
       });
 
       document.getElementById("btn-delete-title")?.addEventListener("click", async (e) => {
-        if (!confirm(`Delete "${title.title}" and all its copies from the collection?`)) return;
-        await whileBusy(e.currentTarget, async () => {
+        const btn = e.currentTarget;
+        if (!await confirmModal({ title: `Delete ${title.title}?`, body: "Its copies, rating and watch history are deleted with it. This cannot be undone.", action: "Delete title" })) return;
+        await whileBusy(btn, async () => {
           try {
             // The user may have moved on while it deleted: then they stay where they are.
             await writeThenRedraw(() => api(`/admin/api/titles/${titleId}`, { method: "DELETE" }), () => navigate("#/"));
@@ -583,20 +575,30 @@ import { playBarHtml, wirePlay } from "./play.js";
       const minusBtn = document.getElementById("btn-rating-minus");
       const plusBtn = document.getElementById("btn-rating-plus");
 
+      // The filled part of the track, amber up to the rating and empty while there is none.
+      const paintSlider = (val) => {
+        const none = val === null || val === undefined;
+        slider.style.setProperty("--v", `${none ? 0 : val * 10}%`);
+        slider.classList.toggle("is-unrated", none);
+        slider.setAttribute("aria-valuetext", none ? "Unrated" : Number(val).toFixed(1));
+      };
+      if (slider) paintSlider(title.user_rating);
+
       let currentRating = title.user_rating;
       let saveTimer = null;
 
       const triggerSave = (val) => {
         currentRating = val;
-        if (display) {
-          display.innerHTML =
-            val !== null && val !== undefined
-              ? `★ ${Number(val).toFixed(1)} <small style="font-size:var(--fs-xs);font-weight:400;color:var(--ink-2)">/ 10</small>`
-              : "Unrated";
-        }
+        if (display) display.innerHTML = ratingText(val);
         if (clearBtn) clearBtn.disabled = val === null || val === undefined;
-        if (slider && val !== null && val !== undefined) slider.value = val;
+        if (slider) {
+          if (val !== null && val !== undefined) slider.value = val;
+          paintSlider(val);
+        }
 
+        const n = given.n + 1;
+        given = { id: String(titleId), value: val, saving: true, n };
+        const settle = () => { if (given.n === n) given.saving = false; };
         clearTimeout(saveTimer);
         saveTimer = setTimeout(async () => {
           try {
@@ -604,6 +606,7 @@ import { playBarHtml, wirePlay } from "./play.js";
               method: "PUT",
               body: { rating: val },
             });
+            settle();
             title.user_rating = val;
             if (state.grid.titles) {
               const gt = state.grid.titles.find((t) => t.id === Number(titleId));
@@ -611,6 +614,7 @@ import { playBarHtml, wirePlay } from "./play.js";
             }
             toast(val !== null && val !== undefined ? `Rating saved (★ ${Number(val).toFixed(1)})` : "Rating cleared");
           } catch (e) {
+            settle();
             toast(e.message || "Failed to save rating");
           }
         }, 300);
@@ -680,29 +684,55 @@ import { playBarHtml, wirePlay } from "./play.js";
         const same = picked.length === def.length && def.every((id) => picked.includes(id));
         return same ? {} : { attendees: picked };
       };
+      // Who watched is one choice shown twice: in the log form and in the menu beside "+ Watched Today".
+      const whoMenu = document.querySelector("#popover-who .popover-menu");
       const setToggles = (ids) => {
-        whoRow?.querySelectorAll(".person-toggle").forEach((t) => {
+        [whoRow, whoMenu].forEach((root) => root?.querySelectorAll(".person-toggle").forEach((t) => {
           t.setAttribute("aria-pressed", ids.includes(parseInt(t.dataset.personId, 10)) ? "true" : "false");
-        });
+        }));
+        const summary = document.getElementById("who-summary");
+        if (summary) summary.textContent = whoSummary(ids);
         syncLogButtons();
       };
-      whoRow?.addEventListener("click", (e) => {
+      [whoRow, whoMenu].forEach((root) => root?.addEventListener("click", (e) => {
         const t = e.target.closest(".person-toggle");
         if (!t) return;
         whoByHand = true;
-        t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") === "true" ? "false" : "true");
-        syncLogButtons();
+        const id = parseInt(t.dataset.personId, 10);
+        const ids = readToggles(whoRow);
+        setToggles(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+      }));
+
+      // Undo for a watch just logged: delete it, and put the title back on any list the watch took it off.
+      const undoWatch = (res) => ({
+        label: "Undo",
+        run: async () => {
+          try {
+            await writeThenRedraw(async () => {
+              await api(`${apiPrefix}/titles/${titleId}/watches/${res.watch.id}`, { method: "DELETE" });
+              for (const l of (title.lists || []).filter((x) => (res.removed_from || []).includes(x.name))) {
+                await api(`${apiPrefix}/lists/${l.id}/titles/${titleId}`, { method: "PUT" });
+              }
+            }, () => {   // the message outlives the page: redraw only while this title is still the one open
+              if (state.route.path === "/t/:id" && String(state.route.params.id) === String(titleId)) return renderDetail(container, titleId);
+            });
+            toast("Watch removed");
+          } catch (err) {
+            toast(err.message || "Could not undo");
+          }
+        },
       });
+      const UNDO_MS = 8000;
 
       document.getElementById("btn-watched-today")?.addEventListener("click", () => logWhileBusy(async () => {
         try {
           const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-          await writeThenRedraw(() => api(`${apiPrefix}/titles/${titleId}/watches`, {
+          const res = await writeThenRedraw(() => api(`${apiPrefix}/titles/${titleId}/watches`, {
             method: "POST",
             // The live flag is what lets Home Assistant hear about it; Log Date and MCP never send it.
             body: { watched_date: todayIso, live: true, ...attendeesBody({ date: todayIso }) },
           }), () => renderDetail(container, titleId));
-          toast("Marked as watched today!");
+          toast("Marked as watched today!", UNDO_MS, undoWatch(res));
         } catch (e) {
           toast(e.message || "Failed to mark as watched");
         }
@@ -726,11 +756,11 @@ import { playBarHtml, wirePlay } from "./play.js";
         }
         logWhileBusy(async () => {
           try {
-            await writeThenRedraw(() => api(`${apiPrefix}/titles/${titleId}/watches`, {
+            const res = await writeThenRedraw(() => api(`${apiPrefix}/titles/${titleId}/watches`, {
               method: "POST",
               body: { watched_date: val, ...attendeesBody({ date: val }) },
             }), () => renderDetail(container, titleId));
-            toast(`Logged watch date: ${val}`);
+            toast(`Logged watch date: ${val}`, UNDO_MS, undoWatch(res));
           } catch (e) {
             toast(e.message || "Failed to log watch date");
           }
@@ -740,11 +770,11 @@ import { playBarHtml, wirePlay } from "./play.js";
       const logBucket = (bucket) => logWhileBusy(async () => {
         const label = BUCKET_LABELS[bucket] || bucket;
         try {
-          await writeThenRedraw(() => api(`${apiPrefix}/titles/${titleId}/watches`, {
+          const res = await writeThenRedraw(() => api(`${apiPrefix}/titles/${titleId}/watches`, {
             method: "POST",
             body: { date_bucket: bucket, ...attendeesBody({ bucket }) },
           }), () => renderDetail(container, titleId));
-          toast(`Logged watch: ${label}`);
+          toast(`Logged watch: ${label}`, UNDO_MS, undoWatch(res));
         } catch (e) {
           toast(e.message || "Failed to log watch");
         }
@@ -783,8 +813,8 @@ import { playBarHtml, wirePlay } from "./play.js";
         editor.innerHTML = `
           ${personTogglesHTML(w.attendees || [], "Who watched this time")}
           <div class="watch-who-actions">
-            <button type="button" class="btn btn-sm watch-who-save">Save</button>
-            <button type="button" class="btn btn-sm btn-ghost watch-who-cancel">Cancel</button>
+            <button type="button" class="btn btn-ghost watch-who-save">Save</button>
+            <button type="button" class="btn btn-ghost watch-who-cancel">Cancel</button>
           </div>
           <div class="watch-who-error" role="alert"></div>`;
         row.classList.add("is-editing");
@@ -823,9 +853,10 @@ import { playBarHtml, wirePlay } from "./play.js";
           if (w) openWhoEditor(row, w);
         });
         row.querySelector(".btn-delete-watch")?.addEventListener("click", async (e) => {
-          const watchId = e.currentTarget.dataset.id;
-          if (!confirm("Remove this watch date?")) return;
-          await whileBusy(e.currentTarget, async () => {
+          const btn = e.currentTarget;
+          const watchId = btn.dataset.id;
+          if (!await confirmModal({ title: "Delete this watch?", body: "The date, who watched and any note go with it. The movie and its copies stay.", action: "Delete watch" })) return;
+          await whileBusy(btn, async () => {
             try {
               await writeThenRedraw(
                 () => api(`${apiPrefix}/titles/${titleId}/watches/${watchId}`, { method: "DELETE" }),

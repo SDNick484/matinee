@@ -234,7 +234,8 @@ CARD_SELECT = """SELECT t.id, t.title, t.year, COALESCE(t.custom_poster_file, t.
               EXISTS (SELECT 1 FROM copies c WHERE c.title_id=t.id AND c.kind='digital') AS has_digital,
               (SELECT rating FROM user_ratings r WHERE r.title_id=t.id) AS user_rating,
               (SELECT MAX(watched_date) FROM watches w WHERE w.title_id=t.id) AS last_watched,
-              (SELECT count(*) FROM watches w WHERE w.title_id=t.id) AS watch_count
+              (SELECT count(*) FROM watches w WHERE w.title_id=t.id) AS watch_count,
+              t.runtime, COALESCE(t.certification_override, t.certification) AS certification
             FROM titles t"""
 
 
@@ -250,7 +251,22 @@ def _card(r):
             "added_on": (r["added"] or "")[:10] or None,
             "user_rating": r["user_rating"],
             "last_watched": r["last_watched"],
-            "watch_count": r["watch_count"]}
+            "watch_count": r["watch_count"],
+            "runtime": r["runtime"],
+            "certification": r["certification"]}
+
+
+def _card_copies(con, where="", args=()):
+    """{title id: [copy, ...]}, oldest first, in one query: what a list says about each copy, its format and where it
+    is. Public, so none of PRIVATE_COPY is here."""
+    paths = get_location_path_map(con)
+    copies = {}
+    for cp in con.execute(f"SELECT title_id, kind, format, service, location_id FROM copies {where} "
+                          "ORDER BY created_at, id", args):
+        copies.setdefault(cp["title_id"], []).append(
+            {"kind": cp["kind"], "format": cp["format"], "service": cp["service"],
+             "location_path": paths.get(cp["location_id"])})
+    return copies
 
 
 def title_cards(con, ids):
@@ -262,14 +278,7 @@ def title_cards(con, ids):
     q = ",".join("?" * len(ids))
     rows = {r["id"]: r for r in con.execute(
         f"{CARD_SELECT} WHERE t.id IN ({q}) AND EXISTS (SELECT 1 FROM copies c WHERE c.title_id=t.id)", ids)}
-    paths = get_location_path_map(con)
-    copies = {}
-    for cp in con.execute(
-            f"SELECT title_id, kind, format, service, location_id FROM copies WHERE title_id IN ({q}) "
-            "ORDER BY created_at, id", ids):
-        copies.setdefault(cp["title_id"], []).append(
-            {"kind": cp["kind"], "format": cp["format"], "service": cp["service"],
-             "location_path": paths.get(cp["location_id"])})
+    copies = _card_copies(con, f"WHERE title_id IN ({q})", ids)
     return [dict(_card(rows[i]), copies=copies.get(i, [])) for i in ids if i in rows]
 
 
@@ -442,7 +451,8 @@ def list_titles(private):
     sort = a.get("sort") if a.get("sort") in SORTS else "title"
     rows = db().execute(
         f"""{cte}{CARD_SELECT} WHERE {' AND '.join(where)} ORDER BY {SORTS[sort]}""", args).fetchall()
-    titles = [_card(r) for r in rows]
+    copies = _card_copies(db())
+    titles = [dict(_card(r), copies=copies.get(r["id"], [])) for r in rows]
     if private:  # editors only, §6.2: one query for every row, not one per title
         ways = play.ways_for(db(), [t["id"] for t in titles]) if play_shown(True) else {}
         for t in titles:
@@ -468,7 +478,9 @@ def facets(private):
         """SELECT DISTINCT gn.name FROM genres gn JOIN title_genres tg ON tg.genre_id=gn.id
            WHERE EXISTS (SELECT 1 FROM copies c WHERE c.title_id=tg.title_id) ORDER BY gn.name""")]
     locations = get_locations(con)
-    return jsonify(kinds=kinds, formats=formats, services=services, genres=genres, has_both=has_both, locations=locations)
+    total, digital = con.execute("SELECT count(*), count(CASE WHEN kind='digital' THEN 1 END) FROM copies").fetchone()
+    return jsonify(kinds=kinds, formats=formats, services=services, genres=genres, has_both=has_both, locations=locations,
+                   copy_counts={"total": total, "digital": digital})
 
 
 def api_locations(private):

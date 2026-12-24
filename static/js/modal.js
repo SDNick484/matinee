@@ -85,6 +85,10 @@ import { esc } from "./core.js";
       const hadFocus = overlay.contains(document.activeElement);
       leave();
       const now = document.activeElement;
+      // Opened from the menu of a phone, which has closed since: its button is what is left of it.
+      if (opener && opener.isConnected && !opener.getClientRects().length && opener.closest("#nav-actions")) {
+        opener = document.getElementById("btn-nav");
+      }
       if (opener && opener.isConnected && (hadFocus || !now || now === document.body)) opener.focus({ preventScroll: true });
       if (onClose) onClose();
       closeHooks.forEach((fn) => fn());
@@ -123,6 +127,27 @@ import { esc } from "./core.js";
     return { overlay, dialog, close };
   }
 
+  // Ask before something that cannot be undone. Resolves true for the named action, false for anything else.
+  function confirmModal({ title, body = "", action }) {
+    return new Promise((resolve) => {
+      let yes = false;
+      const modal = openModal({
+        title,
+        bare: true,
+        className: "confirm-dialog",
+        initialFocus: "[data-modal-close]",
+        onClose: () => resolve(yes),
+        content: `${body ? `<p class="confirm-body">${esc(body)}</p>` : ""}
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
+            <button type="button" class="btn btn-kill" id="btn-confirm">${esc(action)}</button>
+          </div>`,
+      });
+      if (!modal) { resolve(false); return; }
+      modal.dialog.querySelector("#btn-confirm").addEventListener("click", () => { yes = true; modal.close(); });
+    });
+  }
+
   // Close every modal that sits in #modal-root (a route change, a saved form). Stacked sheets stay with their own opener.
   function closeModals() {
     for (const entry of modalStack.filter((e) => !e.stacked)) entry.close();
@@ -144,4 +169,4 @@ import { esc } from "./core.js";
     focusFirst(top);
   });
 
-export { closeModals, onModalClose, openModal };
+export { closeModals, confirmModal, onModalClose, openModal };

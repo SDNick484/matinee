@@ -45,7 +45,7 @@ On the Stats page, the Family Ratings card lists each score the family has given
   - DVD & VHS: Slate Gray (`#a3a3ad`)
   - Digital HD & Digital SD: Teal (`#3fc0ad`)
 - **Typography**: Bundled variable Figtree typeface (weights 300–900).
-- **Phone-First Layout**: Grid displays at least 3 poster columns on a 412 px phone screen with zero horizontal scrolling.
+- **Phone-First Layout**: The collection is a list that says, for every copy, its format and the shelf or service it is on; a switch turns it into a poster wall. On a phone the filters are sheets and the main button of a page is docked where a thumb reaches; from 1100 px there is a rail with every location, and from 1240 px a title opens beside the list. Nothing scrolls sideways at 360 px or wider.
 
 ---
 
@@ -313,7 +313,7 @@ See [docs/mcp-setup.md](docs/mcp-setup.md) for full configuration blocks and pro
 
 Every collection has one built-in list, **Watch Soon**: the movies the family wants to get to next. Editors can add their own lists too, usually seasonal ones with a window that comes round each year: Halloween `10-01` to `10-31`, Thanksgiving `11-20` to `11-30`, Christmas `11-25` to `01-01` (a window may wrap the year). Watch Soon can be neither renamed nor deleted, and two lists cannot share a name in any case.
 
-- **Title page.** A chip for each list the title is on, for everyone (tap one to see the whole list). Editors get a **Lists** button in the rating row there (after the rating controls) that opens a sheet of toggles, one per list. **Lists** in **Settings** (the gear at the end of the editor header) manages them: name, window, order, delete.
+- **Title page.** A chip for each list the title is on, for everyone (tap one to see the whole list). Editors get a **Lists** button after the chips that opens a sheet of toggles, one per list. **Lists** in **Settings** (at the end of the editor menu) manages them: name, window, order, delete.
 - **Nowhere else.** Lists are not on the grid, the stats or the Movie Night picker.
 - **Watching clears Watch Soon.** Logging a watch with a real date (**+ Watched Today**, **Log Date**, or MCP `log_watch`) takes the title off Watch Soon in the same save. A watch logged as a bucket (**10+ Years**, **Date Unknown**, ...) leaves it, and seasonal lists never change on a watch: *Elf* stays on Christmas.
 - **Recommendations.** `mode=watch_soon` picks owned titles on Watch Soon, unseen first, then the oldest added. With no `mode`, `/api/recommendations` (and the MCP `get_recommendations` tool) start with Watch Soon and fall back to Forgotten Gems when it has nothing; the answer's `mode` says which ran. `list=Christmas` restricts any mode to one list, and `in_season=true` to the lists in season today (the date in America/Los_Angeles).
@@ -331,7 +331,7 @@ The CSV export is unchanged.
 
 ## Calendar
 
-**Calendar** in the top bar (and the footer) opens one month at a time, with the movie poster on each night the family watched something. Use the arrows to step between months, or open `#/calendar/2026-11` for a month directly. A day with several movies shows the first one logged and a "+N" badge; tap a day for the list, and tap a movie in it to open its page. Today has a ring. It is read-only: log a watch from the movie page as usual.
+**Calendar** in the menu (and the footer) opens one month at a time, with the movie poster on each night the family watched something. Use the arrows to step between months, or open `#/calendar/2026-11` for a month directly. A day with several movies shows the first one logged and a "+N" badge; tap a day for the list, and tap a movie in it to open its page. Today has a ring. It is read-only: log a watch from the movie page as usual.
 
 - **Only real nights.** A watch is placed on its date only when it was logged with an exact date. A watch logged by time bucket ("1-2 Years", "10+ Years") or with no date is stored with an estimated date and never appears on the Calendar. Watching a movie again puts it on each of those days.
 - **Public.** `GET /api/calendar?month=2026-11` answers anonymous visitors while `PUBLIC_VIEW=1` (editors use `/admin/api/calendar`), because watch dates are already public. It carries titles, years and posters only: never notes, who watched or watch ids. A `month` that is not `YYYY-MM` is a 400.
@@ -370,7 +370,7 @@ A title counts as unwatched for an audience only if nobody in it has seen it, so
 
 Editors can mark a movie **Want to buy**, optionally for one format (`4K UHD`, `Blu-ray`, `Digital 4K` …) with a note of up to 140 characters. A want is its own record, not a copy status, because the family often owns one format and wants another: *The Dark Knight* owned as Digital HD on Movies Anywhere can be wanted on 4K UHD. A want with no format means "any copy".
 
-- **Where.** On a title page, **Want…** (a format or Any, plus a note). In **Add Movie**, a title Matinee doesn't have yet gets **Want to buy…** beside **Save Copy**; it creates the title with no copies plus the want. A title with no copies and a want reads **Want to buy**; an owned one reads **Wanted: 4K UHD**. The editor-only **Wanted** view in the header lists every want as poster rows with its format chip and who it was pushed to. It is not on the dashboard.
+- **Where.** On a title page, **Want…** (a format or Any, plus a note). In **Add Movie**, a title Matinee doesn't have yet gets **Want to buy…** beside **Save Copy**; it creates the title with no copies plus the want. A title with no copies and a want reads **Want to buy**; an owned one reads **Wanted: 4K UHD**. The editor-only **Wanted** view in the menu lists every want as poster rows with its format chip and who it was pushed to. It is not on the dashboard.
 - **Clearing.** Adding a copy of the format wanted (or any copy, for a want with no format) removes the want in the same step; the response says `"want_cleared": true`. A Blu-ray leaves a 4K UHD want alone.
 - **Editors only.** Wants and wish list history are never in the public `/api`: no `want`, `wanted_format` or `wishes` key, and a title with no copies stays out of the public grid.
 - **Wish Lists app.** If the family Wish Lists app runs on the same server, a title with a want gets **Add to a wish list…**. It adds the movie to the chosen person's list with a shopping link built from the title, year and wanted format (for example `Spirited Away 2001 4K UHD`, set by `WISHLIST_MOVIE_URL`, whose `{q}` is replaced) and the notes `Movie · 4K UHD · TMDB 129`. It does this through the Wish Lists app's own API on localhost (`WISHLIST_URL`, default `http://127.0.0.1:8766`), so the wish list itself is unchanged, and the button shows only while that app answers. People come from the Wish Lists app, not from Matinee's People. Purchase status is never read here, so there are no spoilers.

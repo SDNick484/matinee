@@ -27,14 +27,14 @@ import { openModal } from "./modal.js";
     const lists = Array.isArray(title.lists) ? title.lists : [];
     if (!lists.length) return "";
     const chips = lists
-      .map((l) => `<button type="button" class="chip list-chip${l.in_season ? " is-season" : ""}" data-list-id="${Number(l.id)}" aria-haspopup="dialog" aria-label="${esc(l.name)} list${l.in_season ? ", in season" : ""}">${icon("list")}${esc(l.name)}</button>`)
+      .map((l) => `<button type="button" class="chip list-chip${l.in_season ? " is-season" : ""}" data-list-id="${Number(l.id)}" aria-haspopup="dialog" aria-label="${esc(l.name)} list${l.in_season ? ", in season" : ""}">${esc(l.name)}</button>`)
       .join("");
     return `<div class="list-chips" id="list-chips" role="group" aria-label="Lists">${chips}</div>`;
   }
 
-  // The editor's Lists button, rendered by detail.js in the rating row (spec 2026-11-19-calendar-settings §5).
+  // The editor's Lists button, rendered by detail.js after the chips (spec 2026-12-23-tactile-redesign-design).
   function listsButtonHTML() {
-    return `<button type="button" class="btn btn-sm btn-title-lists" id="btn-title-lists" aria-haspopup="dialog">${icon("list")} Lists</button>`;
+    return `<button type="button" class="btn btn-ghost btn-title-lists" id="btn-title-lists" aria-haspopup="dialog">${icon("list")} Lists</button>`;
   }
 
   function bindListChips(container) {
@@ -154,7 +154,7 @@ import { openModal } from "./modal.js";
       <div class="settings-stack">
         <div class="people-list">${lists.map((l, i) => managerRowHTML(l, i, lists.length)).join("")}</div>
         <form id="add-list-form" class="people-add">
-          <div style="font-weight:600;font-size:var(--fs-sm)">Add list</div>
+          <div style="font-weight:500;font-size:var(--fs-sm)">Add list</div>
           <div class="people-add-grid lists-add-grid">
             <input type="text" id="list-add-name" class="form-input" placeholder="Christmas" maxlength="40" required autocomplete="off" enterkeyhint="done" aria-label="New list's name">
             <input type="text" id="list-add-start" class="form-input lists-md" placeholder="Start MM-DD" maxlength="5" inputmode="numeric" autocomplete="off" aria-label="Season start (optional)">

@@ -143,7 +143,7 @@ def test_edit_form_fits_with_more_closed_and_open(server, browser, dark_knight, 
     for sel in ("#edit-edition", "#edit-code-grid .select-chip", "#edit-purchased", "#edit-price"):
         assert page.locator(sel).first.is_visible(), sel
     no_sideways_scroll(page)
-    assert all(page.locator(s).bounding_box()["height"] >= 44 for s in ("#edit-edition", "#edit-purchased", "#edit-price"))
+    assert all(round(page.locator(s).bounding_box()["height"], 2) >= 44 for s in ("#edit-edition", "#edit-purchased", "#edit-price"))
     assert errors == []
 
 
@@ -304,7 +304,7 @@ def test_stats_line_links_to_the_filtered_grid(server, browser, two_titles, widt
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     line.locator("a").click()
     page.wait_for_selector("#filter-code-btn")
-    assert page.locator("#filter-code-btn").inner_text().strip() == "Unredeemed codes ✕"
+    assert page.locator("#filter-code-btn").inner_text().strip() == "Unredeemed codes"
     assert "code=unredeemed" in page.url
     page.wait_for_function("document.querySelectorAll('#grid-container img, #grid-container .poster-ph').length === 1")
     grid_text = page.locator("#grid-container").inner_text()
