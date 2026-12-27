@@ -1,9 +1,26 @@
 version: 2
 updates:
-  # Keep the pinned action versions in .github/workflows/ current.
+  # Keep the pinned action SHAs in .github/workflows/ current. Weekly and grouped: at most one PR
+  # on a Monday.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+      day: "monday"
     commit-message:
       prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
+  # requirements-dev.txt and requirements-mcp.txt. static/js/package.json declares no dependencies,
+  # so there is no npm entry.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "ci"
+    groups:
+      python:
+        patterns: ["*"]
