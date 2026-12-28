@@ -170,8 +170,9 @@ def test_build_ships_js_modules():
 
 def test_requirements_mcp_pins():
     text = (ROOT / "requirements-mcp.txt").read_text()
-    for pin in ("mcp>=2.3,<3", "uvicorn>=0.31", "pyjwt[crypto]>=2.10"):
-        assert pin in text, pin
+    # The shape of each bound, not its number: Dependabot raises the floors, and mcp stays below the next major.
+    for pin in (r"mcp>=2\.\d+(\.\d+)*,<3", r"uvicorn>=\d+(\.\d+)*", r"pyjwt\[crypto\]>=2\.\d+(\.\d+)*"):
+        assert re.search(rf"^{pin}$", text, re.M), pin
 
 
 def test_add_setting_keeps_an_edited_value(tmp_path):
