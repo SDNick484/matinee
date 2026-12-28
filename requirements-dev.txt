@@ -1,7 +1,7 @@
-Flask>=3.0.0
-PyJWT>=2.8.0
-cryptography>=42.0.0
-pytest>=8.0.0
+Flask>=3.1.3
+PyJWT>=2.15.1
+cryptography>=51.0.1
+pytest>=9.2.0
 # The MCP stack (FastMCP, uvicorn, PyJWT[crypto]), pinned as production installs it
 -r requirements-mcp.txt
 anyio
