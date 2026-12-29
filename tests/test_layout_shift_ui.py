@@ -60,13 +60,13 @@ def big(server):
     return TITLES
 
 
-def _held_answer(page, delay=HOLD_SECONDS):
+def _held_answer(page, delay=HOLD_SECONDS, paths=HELD):
     """Route handler: fetch the real answer, wait a moment, then hand it over. Keeps the loading state on screen."""
     def handle(route):
         response = route.fetch()
         time.sleep(delay)
         route.fulfill(response=response)
-    page.route(lambda url: urlparse(url).path in HELD, handle)
+    page.route(lambda url: urlparse(url).path in paths, handle)
 
 
 def _shift_total(page):
@@ -236,4 +236,86 @@ def test_the_menu_under_1100_px_never_waits_for_the_places(server, browser, big,
     _expect_links(page, root, visible=False)
     page.clock.run_for(1100)
     _expect_links(page, root)
+    assert not errors
+
+
+# ------------------------------------------- The footer on a phone while a title or Stats loads (issue #120)
+PHONE = (390, 844)
+WIDE = (1280, 900)
+
+
+def _own_answer(where, root, tid):
+    """The one answer a title or the stats page waits for, as its path on the wire."""
+    return f"{root}/api/titles/{tid}" if where == "title" else f"{root}/api/stats"
+
+
+def _footer_geometry(page):
+    """Where the footer sits against the main pane: the gap between them, the footer's top and the pane's min-height."""
+    return page.evaluate("""() => {
+      const panes = document.querySelector('#panes');
+      const footer = document.querySelector('#site-footer').getBoundingClientRect();
+      return {
+        gap: footer.top - panes.getBoundingClientRect().bottom,
+        footerTop: footer.top,
+        panesMinHeight: getComputedStyle(panes).minHeight,
+        viewport: innerHeight,
+      };
+    }""")
+
+
+@pytest.mark.parametrize("width,height", [PHONE, WIDE])
+@pytest.mark.parametrize("where", ["title", "stats"])
+@pytest.mark.parametrize("root", ["", "/admin"])
+def test_a_title_or_stats_does_not_jump_on_a_phone_first_or_repeat(server, browser, big, width, height, where, root):
+    """Both visits share one browser context, so the repeat visit has the assets cached, as a returning user does."""
+    context = browser.new_context(viewport={"width": width, "height": height}, service_workers="block")
+    tid = _first_title() if where == "title" else None
+    url = f"{server}{root}#/t/{tid}" if where == "title" else f"{server}{root}#/stats"
+    for visit in ("first", "repeat"):
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(OBSERVE)
+        _held_answer(page, paths=HELD + (_own_answer(where, root, tid),))
+        _hold_script(page)
+        page.goto(url)
+
+        if where == "title":
+            expect(page.locator("#view .hero-title")).to_be_visible()
+        else:
+            expect(page.locator(".stats-view")).to_be_visible()
+        expect(page.locator(".page-loading")).to_have_count(0)
+        page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        assert not errors
+
+        shifted = _shift_total(page)
+        assert shifted < 0.1, f"layout shift on the {visit} visit to {where} at {width}x{height} ({root or 'visitor'}): {shifted:.3f}"
+        page.close()
+    context.close()
+
+
+@pytest.mark.parametrize("root", ["", "/admin"])
+def test_about_keeps_its_footer_right_under_its_short_page_on_a_phone(server, browser, big, root):
+    page, errors = _page(browser, *PHONE)
+    page.goto(f"{server}{root}#/about")
+    expect(page.locator("#view h1, #view h2").first).to_be_visible()
+    geometry = _footer_geometry(page)
+    assert geometry["panesMinHeight"] != f"{PHONE[1]}px", geometry
+    assert abs(geometry["gap"]) < 1, geometry
+    assert geometry["footerTop"] < PHONE[1], geometry
+    assert not errors
+
+
+@pytest.mark.parametrize("root", ["", "/admin"])
+@pytest.mark.parametrize("where", ["title", "stats"])
+def test_an_error_on_a_phone_keeps_its_footer_right_under_its_message(server, browser, big, root, where):
+    page, errors = _page(browser, *PHONE)
+    tid = _first_title()
+    page.route(lambda url: urlparse(url).path == _own_answer(where, root, tid), _fail)
+    page.goto(f"{server}{root}#/t/{tid}" if where == "title" else f"{server}{root}#/stats")
+    expect(page.locator("#view h2").first).to_be_visible()
+    geometry = _footer_geometry(page)
+    assert geometry["panesMinHeight"] != f"{PHONE[1]}px", geometry
+    assert abs(geometry["gap"]) < 1, geometry
+    assert geometry["footerTop"] < PHONE[1], geometry
     assert not errors

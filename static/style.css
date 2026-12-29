@@ -379,6 +379,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
    svh, the smallest viewport, is the height with the phone's toolbars shown: dvh would change as they slide away on
    scroll, and the page would move. */
 body:not([data-route]) #panes, body[data-route="/"] #panes { min-height: 100vh; min-height: 100svh; }
+/* A title and the stats page hold the same full screen while their loading text is on it, so the footer stays off screen
+   until the page is drawn. Once .page-loading is gone the pane shrinks back, so an error message or a short page keeps
+   its footer right under it. Browsers without :has() keep the footer where it is today. */
+#panes:has(.page-loading) { min-height: 100vh; min-height: 100svh; }
 
 /* The button a thumb reaches: Movie Night on the collection, "+ Watched Today" on a title */
 @media (max-width: 1099.98px) {

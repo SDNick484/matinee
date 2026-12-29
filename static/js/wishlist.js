@@ -250,7 +250,7 @@ import { openModal } from "./modal.js";
         </div>`;
       return;
     }
-    container.innerHTML = `<div style="text-align:center;padding:48px 16px;color:var(--ink-2)">Loading the wish list…</div>`;
+    container.innerHTML = `<div class="page-loading">Loading the wish list…</div>`;
     let wants, prices;
     try {
       ({ wants, prices } = await api("/admin/api/wants"));
