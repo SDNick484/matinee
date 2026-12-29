@@ -93,10 +93,19 @@ import { icon } from "./icons.js";
     });
   }
 
+  // The wait for the places (style.css) ends once, and for good: with an answer, with a failed one (ensurePlaces), or
+  // after a second, so the links are never left hidden, or taken away again when the rail is drawn anew.
+  let placesTimer = null;
+  function settlePlaces() {
+    document.body.classList.add("places-settled");
+  }
+
   function drawPlaces() {
     const el = document.getElementById("places");
     if (!el) return;
     const f = state.grid.facets;
+    if (f) settlePlaces();
+    else if (!placesTimer) placesTimer = setTimeout(settlePlaces, 1000);
     if (!f || !f.copy_counts) {
       el.innerHTML = "";
       return;
@@ -124,7 +133,7 @@ import { icon } from "./icons.js";
     api(`${isAdmin ? "/admin/api" : "/api"}/facets`).then((f) => {
       if (!state.grid.facets) state.grid.facets = f;
       drawPlaces();
-    }).catch(() => {}).finally(() => { facetsAsked = false; });   // no places: the pages themselves are fine
+    }).catch(settlePlaces).finally(() => { facetsAsked = false; });   // no places: the pages themselves are fine
   }
 
   // After a write on a page without the list. The list brings its own facets (grid.js).

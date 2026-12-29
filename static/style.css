@@ -430,6 +430,8 @@ body:not([data-route]) #panes, body[data-route="/"] #panes { min-height: 100vh; 
   .nav-actions .btn { justify-content: center; min-height: 36px; }
   .nav-row { min-height: 34px; }
   .places { display: block; margin: var(--s2) 0 var(--s5); }
+  /* The links under the places wait for them, so they are first shown where they stay (shell.js ends the wait). */
+  body:not(.places-settled) .places:empty ~ .nav-row { visibility: hidden; }
   .offline-line { margin: var(--s2) var(--s2) 0 0; border-radius: var(--r-card); }
   #panes { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) var(--s2) 0 0; }
   #browse, #view {
@@ -447,6 +449,8 @@ body:not([data-route]) #panes, body[data-route="/"] #panes { min-height: 100vh; 
   body[data-route="/"] .nav-night .ico { color: inherit; }
 }
 @media (min-width: 1240px) {
+  /* A title can take half of this width: nothing is painted here until the route is known (shell.js sets it). */
+  body:not([data-route]) #view { visibility: hidden; }
   body.split #browse {
     position: sticky;
     top: var(--s2);
