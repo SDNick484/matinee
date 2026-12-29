@@ -15,7 +15,7 @@ import { getChipIcon, icon } from "./icons.js";
     const seq = state.routeSeq;
     container.innerHTML = `
       <div class="stats-view">
-        <div style="text-align:center;padding:48px 16px;color:var(--ink-2)">Loading statistics…</div>
+        <div class="page-loading">Loading statistics…</div>
       </div>
     `;
 
