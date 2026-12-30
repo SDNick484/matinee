@@ -208,6 +208,7 @@ import { ensurePlaces, isSplit, setNavOpen, showPanes, splitQuery } from "./shel
     if (path === "/") {
       state.grid.lastHash = location.hash || "#/";
       state.grid.query = state.route.query;
+      state.grid.backFrom = prevRoute.path === "/t/:id" ? prevRoute.params.id : null;   // its row takes focus (grid.js)
       await renderGrid(browse, { arriving: prevRoute.path !== "/" });
     } else if (path === "/t/:id") {
       if (isSplit()) renderGrid(browse, { beside: true });   // drawn on its own: neither pane waits for the other
