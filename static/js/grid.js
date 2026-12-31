@@ -207,10 +207,13 @@ import { drawPlaces, isSplit, placeQuery } from "./shell.js";
       clearTimeout(searchTimer);   // Enter searches now, without waiting out the pause
       searchGrid(e.target.value);
     });
-    document.getElementById("grid-clear-search").addEventListener("click", () => {
+    document.getElementById("grid-clear-search").addEventListener("click", (e) => {
       clearTimeout(searchTimer);
       searchInput.value = "";
       searchGrid("");
+      // The button hides itself, and its focus would fall to <body>: hand it to the box. Not after a tap, which
+      // would bring up a phone's keyboard over the list.
+      if (e.pointerType !== "touch") searchInput.focus();
     });
     document.getElementById("grid-sort").addEventListener("change", (e) => {
       applyGridParam("sort", e.target.value);
@@ -354,8 +357,14 @@ import { drawPlaces, isSplit, placeQuery } from "./shell.js";
         if (!arriving && !quiet) container.scrollTop = 0;
       } else if (arriving) {
         // Back from a title (or another page): restore the scroll position, once.
-        window.scrollTo({ top: state.grid.scrollFor === state.grid.lastHash ? state.grid.scrollY : 0, behavior: "instant" });
+        const sameList = state.grid.scrollFor === state.grid.lastHash;
+        window.scrollTo({ top: sameList ? state.grid.scrollY : 0, behavior: "instant" });
         state.grid.scrollY = 0;
+        // And give focus back to the row of the title that was left (router.js), so Tab goes on from there and not
+        // from the top of the page. A link that led here and still has focus keeps it.
+        const row = sameList && state.grid.backFrom ? container.querySelector(`.movie-card[data-id="${Number(state.grid.backFrom)}"]`) : null;
+        if (row && (!document.activeElement || document.activeElement === document.body)) row.focus({ preventScroll: true });
+        state.grid.backFrom = null;
       } else if (!quiet && window.scrollY > 0) {
         window.scrollTo({ top: 0, behavior: "instant" });   // a new filter, sort or search starts at the top
       }
@@ -584,6 +593,14 @@ import { drawPlaces, isSplit, placeQuery } from "./shell.js";
       scrollTop: openMenu ? openMenu.scrollTop : 0,
       focus: focused && focused.dataset.facet ? `input[data-facet="${focused.dataset.facet}"][data-val="${CSS.escape(focused.dataset.val)}"]` : "",
     };
+    // A button of the bar itself that has focus (a filter, its ✕, Reset): the bar is drawn again below, and focus
+    // must not fall to <body>. `held` says where to find it afterwards (`popover` is "" for Reset and the codes chip).
+    const holder = !focused && bar.contains(document.activeElement) ? document.activeElement : null;
+    const held = holder && {
+      id: holder.id,
+      popover: holder.closest(".filter-popover")?.id || "",
+      x: holder.classList.contains("pill-x"),
+    };
 
     // The ✕ on an active filter clears just that one. `keys` are the parameters it stands for.
     const clearX = (on, label, keys) => (on ? `<button type="button" class="pill-x" data-clear="${keys}" aria-label="Clear ${label}">${icon("close")}</button>` : "");
@@ -784,6 +801,13 @@ import { drawPlaces, isSplit, placeQuery } from "./shell.js";
       openPopover(reopened, { again: true });
       reopened.querySelector(".popover-menu").scrollTop = before.scrollTop;
       if (before.focus) reopened.querySelector(before.focus)?.focus({ preventScroll: true });
+    }
+    // The same button again; or, when it is gone (a ✕ or Reset that was used), its filter, else the first filter.
+    if (held && !bar.contains(document.activeElement)) {
+      const own = held.popover ? bar.querySelector(`#${held.popover}`) : null;
+      const same = held.id ? document.getElementById(held.id) : own?.querySelector(held.x ? ".pill-x" : ".filter-btn");
+      const next = (same && bar.contains(same) ? same : null) || own?.querySelector(".filter-btn") || bar.querySelector(".filter-btn");
+      next?.focus({ preventScroll: true });
     }
 
     // Dropdown toggle buttons

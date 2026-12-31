@@ -41,6 +41,7 @@
       both: "",
       sort: "title",
       scrollY: 0,
+      backFrom: null,   // the id of the title the list was reached from, until its row has taken focus
       lastHash: "#/",
       query: new URLSearchParams(),   // the list's own filters: they outlive the route while a title is open beside it
       titles: null,
